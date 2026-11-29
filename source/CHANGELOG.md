@@ -1,5 +1,13 @@
 # Change notes
 
+## 0.9.18
+
+- Clear search queries with **×** in Fab Library, Plugins and About → Licenses.
+  The field keeps keyboard focus and any other filters stay selected.
+- Check for app updates in the background at startup and once a day while the
+  application is open. The centered notice waits for the active dialog to
+  close. Open App updates from the notice or dismiss it for that version.
+
 ## 0.9.17
 
 - Queue another Fab download or update from Updates, Library or Plugins while a

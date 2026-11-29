@@ -39,7 +39,14 @@ pub struct Settings { enabled: bool, channel: String, configured: bool, current_
 pub struct Release { version: String, notes: String, url: String, size: u64, staged: bool }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
-pub struct CheckResult { status: String, release: Option<Release>, checked_at: u64, cached: bool }
+pub struct CheckResult {
+    status: String,
+    release: Option<Release>,
+    checked_at: u64,
+    cached: bool,
+    #[serde(default)]
+    next_check_at: u64,
+}
 #[derive(Clone, Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct Progress { phase: &'static str, received: u64, total: u64, percent: u8 }
@@ -223,7 +230,7 @@ fn staged_directory(version: &str) -> Result<PathBuf, String> {
     if manifest.version != version || fs::metadata(&file).map_err(err)?.len() != payload.size || hash_file(&file)? != payload.sha256 { return Err("Скачанный пакет повреждён. Скачайте его заново.".into()); }
     Ok(directory)
 }
-fn empty(status: &str) -> CheckResult { CheckResult { status:status.into(),release:None,checked_at:0,cached:false } }
+fn empty(status: &str) -> CheckResult { CheckResult { status:status.into(),release:None,checked_at:0,cached:false,next_check_at:0 } }
 
 // Only signed staging folders belong to the updater. A job without a successful
 // final result can still be needed by the helper or crash recovery.
@@ -317,18 +324,20 @@ pub async fn app_update_check(manual: bool) -> Result<CheckResult, String> {
     if !manual && !options.enabled { return Ok(empty("disabled")); }
     let timestamp = now();
     if !manual && timestamp.saturating_sub(options.last_attempt) < DAY {
+        let next_check_at = options.last_attempt.saturating_add(DAY);
         let cached = read_file(&crate::storage::cache().join("app-updates.json"),65536).ok().and_then(|b| serde_json::from_slice::<Cached>(&b).ok());
         if let Some(mut cached) = cached.filter(|c| c.channel == options.channel && c.current == env!("CARGO_PKG_VERSION")) {
             cached.result.cached = true;
+            cached.result.next_check_at = next_check_at;
             if let Some(release) = &mut cached.result.release { release.staged = staged_directory(&release.version).is_ok(); }
             return Ok(cached.result);
         }
-        return Ok(empty("deferred"));
+        return Ok(CheckResult { next_check_at, ..empty("deferred") });
     }
     { let mut options = OPTIONS.lock().map_err(err)?; options.last_attempt = timestamp; persist(&options)?; }
     let release = query(&options.channel).await?.map(|q|q.0);
     if OPTIONS.lock().map_err(err)?.channel != options.channel { return Ok(empty("deferred")); }
-    let result = CheckResult { status:if release.is_some() {"available"} else {"current"}.into(), release, checked_at:timestamp, cached:false };
+    let result = CheckResult { status:if release.is_some() {"available"} else {"current"}.into(), release, checked_at:timestamp, cached:false, next_check_at:timestamp.saturating_add(DAY) };
     crate::storage::atomic(&crate::storage::cache().join("app-updates.json"), &serde_json::to_vec(&Cached {channel:options.channel,current:env!("CARGO_PKG_VERSION").into(),result:result.clone()}).map_err(err)?)?;
     Ok(result)
 }

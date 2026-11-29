@@ -4,8 +4,8 @@ An independent, lightweight Unreal Engine manager for **Windows x64**.
 Manage engines, projects, Fab assets, Vault content and plugins in one desktop
 application, without a game storefront.
 
-**Version 0.9.17.** Update from 0.9.13 through 0.9.16 under **Settings → App updates**.
-See the [0.9.17 change notes](source/CHANGELOG.md).
+**Version 0.9.18.** Update from 0.9.13 through 0.9.17 under **Settings → App updates**.
+See the [0.9.18 change notes](source/CHANGELOG.md).
 
 **Upgrading from 0.9.12 or older:** install 0.9.13 manually once with Setup or
 the portable ZIP, preserving your existing profile. This release establishes a
@@ -131,9 +131,10 @@ Setup were not launched. No new real Epic transfer, user-engine modification or
 prerequisite execution was verified in this release check. See
 [existing-engine behavior and limits](source/ENGINE-DISCOVERY.md).
 GitHub application updates support installed and portable editions. **Settings → App updates** offers
-stable/beta channels, a startup check at most daily, manual checks, verified downloads
-and apply with restart. **Clear downloaded packages** removes staged app updates
-and reports the space freed. A pending update can be downloaded again.
+stable/beta channels, background checks at startup and once a day while the app is open,
+manual checks, verified downloads and apply with restart. When a release is available,
+a centered notice opens the update page or can be dismissed for that version.
+**Clear downloaded packages** removes staged app updates and reports the space freed. A pending update can be downloaded again.
 No update service or permanent helper is installed.
 Version 0.9.13 is a manual upgrade: it publishes no automatic-update manifest or
 payload, so an older updater skips it. Subsequent signed updates use the new
@@ -154,11 +155,11 @@ Software-rendering configuration is distinct from measured GPU activity on a
 particular machine. See the [runtime measurement procedure](verification/README.md).
 Windows desktop composition is outside the application's rendering policy.
 
-## Download 0.9.17
+## Download 0.9.18
 
-[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.17/UnrealManager-0.9.17-Windows-x64-Setup.exe) ·
-[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.17/UnrealManager-0.9.17-Windows-x64-Portable.zip) ·
-[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.17)
+[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.18/UnrealManager-0.9.18-Windows-x64-Setup.exe) ·
+[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.18/UnrealManager-0.9.18-Windows-x64-Portable.zip) ·
+[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.18)
 
 The installer installs for the current user. For portable use, extract the ZIP to
 a writable directory and keep `portable.marker` beside `unreal-manager.exe`.

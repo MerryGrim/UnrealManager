@@ -1,8 +1,10 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { Download, RefreshCw, X } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getLocale, tr } from './i18n';
+import { ModalFocusScope } from './ModalFocusScope';
+import { getPreference, setPreference } from './preferences';
 
 type UpdateSettings = {
   enabled: boolean;
@@ -20,11 +22,31 @@ type CheckResult = {
   release: Release | null;
   checkedAt: number;
   cached: boolean;
+  nextCheckAt?: number;
 };
 type Progress = { phase: string; received: number; total: number; percent: number };
 type UpdateError = { title: string; detail: string };
 type Phase = 'loading' | 'idle' | 'checking' | 'saving' | 'downloading' | 'applying' | 'cleaning';
 type Startup = { settings: UpdateSettings; result: CheckResult | null; error: UpdateError | null };
+
+const checkInterval = 24 * 60 * 60 * 1000;
+const noticePreference = 'unreal-manager.dismissed-app-update-notices.v1';
+
+function nextCheck(result?: CheckResult | null) {
+  const now = Date.now();
+  return result?.nextCheckAt
+    ? Math.min(now + checkInterval, Math.max(now + 1_000, result.nextCheckAt * 1000))
+    : now + checkInterval;
+}
+
+function readDismissedVersions(): string[] {
+  try {
+    const saved: unknown = JSON.parse(getPreference(noticePreference) ?? '[]');
+    return Array.isArray(saved) ? saved.filter((version): version is string => typeof version === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 // A shared promise also covers React StrictMode's development remount. There is
 // one startup check per app process; native code enforces the daily network limit.
@@ -34,7 +56,7 @@ function startUpdates() {
     const settings = await invoke<UpdateSettings>('app_update_settings_get');
     if (!settings || typeof settings.enabled !== 'boolean') throw new Error('Invalid update settings');
     const previousError = settings.lastApplyError?.trim() ? { title: 'Предыдущее обновление не завершилось.', detail: settings.lastApplyError } : null;
-    if (!settings.configured || !settings.supported) return { settings, result: null, error: previousError };
+    if (!settings.enabled || !settings.configured || !settings.supported) return { settings, result: null, error: previousError };
     try {
       return { settings, result: await invoke<CheckResult>('app_update_check', { manual: false }), error: previousError };
     } catch (error) {
@@ -51,21 +73,77 @@ export function useAppUpdates() {
   const [error, setError] = useState<UpdateError | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [cleanedBytes, setCleanedBytes] = useState<number | null>(null);
-  const [dismissedVersion, setDismissedVersion] = useState('');
+  const [manuallyCheckedVersion, setManuallyCheckedVersion] = useState<string | null>(null);
+  const [noticeVersion, setNoticeVersion] = useState<string | null>(null);
+  const [dismissedVersions, setDismissedVersions] = useState(readDismissedVersions);
   const lock = useRef(false);
+  const dueAt = useRef(0);
 
   useEffect(() => {
     let active = true;
     void startUpdates().then(value => {
       if (!active) return;
+      dueAt.current = nextCheck(value.result);
       setSettings(value.settings);
       setResult(value.result);
+      if (value.result?.status === 'available') setNoticeVersion(value.result.release?.version ?? null);
       setError(value.error);
     }).catch(reason => {
       if (active) setError({ title: 'Не удалось загрузить настройки обновлений.', detail: String(reason) });
     }).finally(() => { if (active) setPhase('idle'); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!settings?.enabled || !settings.configured || !settings.supported) return;
+    let active = true;
+    if (!dueAt.current) dueAt.current = nextCheck();
+    let timer: number;
+    const schedule = (delay: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(checkWhenDue, delay);
+    };
+
+    async function checkWhenDue() {
+      const remaining = dueAt.current - Date.now();
+      if (remaining > 0) {
+        schedule(remaining);
+        return;
+      }
+      if (lock.current) {
+        schedule(30_000);
+        return;
+      }
+      lock.current = true;
+      setPhase('checking');
+      let next: CheckResult | null = null;
+      try {
+        next = await invoke<CheckResult>('app_update_check', { manual: false });
+        if (active && (next.status === 'available' || next.status === 'current')) {
+          setResult(next);
+          setError(previous => previous?.title === 'Не удалось проверить обновления.' ? null : previous);
+          setNoticeVersion(next.release?.version ?? null);
+        }
+      } catch (reason) {
+        if (active) setError(previous => previous ?? { title: 'Не удалось проверить обновления.', detail: String(reason) });
+      } finally {
+        lock.current = false;
+        if (active) {
+          setPhase('idle');
+          dueAt.current = nextCheck(next);
+          schedule(dueAt.current - Date.now());
+        }
+      }
+    }
+
+    schedule(Math.max(0, dueAt.current - Date.now()));
+    window.addEventListener('focus', checkWhenDue);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', checkWhenDue);
+    };
+  }, [settings?.enabled, settings?.configured, settings?.supported, settings?.channel]);
 
   async function check() {
     if (lock.current || phase === 'loading') return;
@@ -78,8 +156,11 @@ export function useAppUpdates() {
       if (!current || typeof current.enabled !== 'boolean') throw new Error('Invalid update settings');
       setSettings(current);
       if (!current.configured || !current.supported) return;
-      setResult(await invoke<CheckResult>('app_update_check', { manual: true }));
-      setDismissedVersion('');
+      const next = await invoke<CheckResult>('app_update_check', { manual: true });
+      setResult(next);
+      dueAt.current = nextCheck(next);
+      setManuallyCheckedVersion(next.release?.version ?? null);
+      setNoticeVersion(null);
       setProgress(null);
     } catch (reason) {
       setError({ title: 'Не удалось проверить обновления.', detail: String(reason) });
@@ -97,9 +178,10 @@ export function useAppUpdates() {
     try {
       await invoke('app_update_settings_set', { enabled, channel });
       if (channel !== settings.channel) {
+        dueAt.current = nextCheck();
         setResult(null);
         setProgress(null);
-        setDismissedVersion('');
+        setNoticeVersion(null);
       }
       setSettings({ ...settings, enabled, channel });
     } catch (reason) {
@@ -178,20 +260,55 @@ export function useAppUpdates() {
   return {
     settings, result, phase, error, progress, release, cleanedBytes,
     busy: phase !== 'idle',
-    showNotice: !!(settings?.enabled && settings.configured && settings.supported && release && release.version !== dismissedVersion),
+    showNotice: !!(phase === 'idle' && settings?.enabled && settings.configured && settings.supported && release && release.version === noticeVersion && release.version !== manuallyCheckedVersion && !dismissedVersions.includes(release.version)),
     check, save, download, apply, cleanDownloads,
-    dismiss: () => setDismissedVersion(release?.version ?? ''),
+    dismiss: () => {
+      if (!noticeVersion || dismissedVersions.includes(noticeVersion)) return;
+      const next = [...dismissedVersions.slice(-15), noticeVersion];
+      setDismissedVersions(next);
+      setPreference(noticePreference, JSON.stringify(next));
+    },
   };
 }
 
 type Controller = ReturnType<typeof useAppUpdates>;
 
 export function AppUpdateNotice({ updates, onOpen }: { updates: Controller; onOpen: () => void }) {
-  if (!updates.showNotice) return null;
-  return <div className="app-update-notice" role="status">
-    <span><b>{tr('Доступно обновление Unreal Manager')}</b> <span>{updates.release?.version}</span></span>
-    <div><button onClick={onOpen}>{tr('Открыть обновление')}</button><button className="icon" onClick={updates.dismiss} aria-label={tr('Напомнить при следующем запуске')} title={tr('Напомнить при следующем запуске')}><X size={17}/></button></div>
-  </div>;
+  const version = updates.showNotice ? updates.release?.version : undefined;
+  const [visibleVersion, setVisibleVersion] = useState<string>();
+  useEffect(() => {
+    if (!version || version === visibleVersion) return;
+    const observer = new MutationObserver(openWhenAvailable);
+    function openWhenAvailable() {
+      if (document.hidden || !document.hasFocus()) return;
+      const dialogOpen = [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')]
+        .some(dialog => !dialog.closest('[hidden], [inert]') && dialog.getClientRects().length > 0);
+      if (dialogOpen) return;
+      observer.disconnect();
+      setVisibleVersion(version);
+    }
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'inert'] });
+    window.addEventListener('focus', openWhenAvailable);
+    document.addEventListener('visibilitychange', openWhenAvailable);
+    openWhenAvailable();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('focus', openWhenAvailable);
+      document.removeEventListener('visibilitychange', openWhenAvailable);
+    };
+  }, [version, visibleVersion]);
+
+  if (!version || version !== visibleVersion) return null;
+  return createPortal(<ModalFocusScope className="modal-backdrop app-update-notice-backdrop" onClose={updates.dismiss}>
+    <section className="app-update-confirm app-update-notice" role="dialog" aria-modal="true" aria-labelledby="app-update-notice-title" aria-describedby="app-update-notice-version">
+      <h2 id="app-update-notice-title">{tr('Доступно обновление Unreal Manager')}</h2>
+      <p id="app-update-notice-version">{tr('Доступна версия')} <strong>{version}</strong></p>
+      <div className="app-update-actions">
+        <button type="button" data-modal-initial-focus onClick={updates.dismiss}>{tr('Закрыть')}</button>
+        <button type="button" className="primary" onClick={() => { updates.dismiss(); onOpen(); }}>{tr('Открыть обновление')}</button>
+      </div>
+    </section>
+  </ModalFocusScope>, document.body);
 }
 
 export function AppUpdateSettings({ updates }: { updates: Controller }) {
@@ -227,7 +344,7 @@ export function AppUpdateSettings({ updates }: { updates: Controller }) {
     <h3 id="app-update-heading">{tr('Обновления Unreal Manager')}</h3>
     <p>{tr('Обновление самого приложения. Движки и материалы обновляются отдельно.')}</p>
     {settings && <p className="app-update-current">{tr('Текущая версия')}: <strong>{settings.currentVersion}</strong></p>}
-    <div className="setting-row"><div><label htmlFor="app-updates-enabled"><b>{tr('Автоматически проверять обновления')}</b></label><span id="app-updates-frequency">{tr('При запуске, не чаще одного раза в сутки. Установка начинается только по вашему действию.')}</span></div><input id="app-updates-enabled" type="checkbox" aria-describedby="app-updates-frequency" disabled={busy || !settings || !supported} checked={settings?.enabled ?? false} onChange={event => { if (settings) void updates.save(event.target.checked, settings.channel); }}/></div>
+    <div className="setting-row"><div><label htmlFor="app-updates-enabled"><b>{tr('Автоматически проверять обновления')}</b></label><span id="app-updates-frequency">{tr('В фоне при запуске и затем раз в сутки, пока приложение открыто.')}</span></div><input id="app-updates-enabled" type="checkbox" aria-describedby="app-updates-frequency" disabled={busy || !settings || !supported} checked={settings?.enabled ?? false} onChange={event => { if (settings) void updates.save(event.target.checked, settings.channel); }}/></div>
     <div className="setting-row"><label htmlFor="app-update-channel"><b>{tr('Канал обновлений')}</b></label><select id="app-update-channel" disabled={busy || !settings || !supported} value={settings?.channel ?? 'stable'} onChange={event => { if (settings) void updates.save(settings.enabled, event.target.value as UpdateSettings['channel']); }}><option value="stable">{tr('Стабильные версии')}</option><option value="beta">{tr('Стабильные и бета-версии')}</option></select></div>
     <div className="app-update-state" role="status" aria-live="polite"><p>{tr(status)}{status === 'Доступна версия' && release && <> <strong>{release.version}</strong></>}</p>{phase === 'downloading' && <div className="app-update-progress"><progress aria-label={tr(verifying ? 'Проверяем пакет обновления…' : 'Загрузка обновления…')} max={100} value={percent}/><span>{percent}%</span></div>}{result?.checkedAt ? <small>{tr('Последняя проверка')}: {new Date(result.checkedAt * 1000).toLocaleString(getLocale())}</small> : null}</div>
     {release && <div className="app-update-release"><p><strong>{release.version}</strong>{release.staged && <span className="status-ok">{tr('Проверенный пакет')}</span>}</p>{release.notes && <details><summary>{tr('Изменения выпуска')}</summary><pre>{release.notes}</pre></details>}</div>}

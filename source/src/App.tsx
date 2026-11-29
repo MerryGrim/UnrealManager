@@ -104,7 +104,10 @@ export default function App() {
     </main></PageActionsTarget.Provider>
     <footer className="workspace-footer"><button className={section === 'downloads' ? 'active' : ''} aria-current={section === 'downloads' ? 'page' : undefined} onClick={() => setSection('downloads')}><Download size={16}/>{tr(downloadPhase)}{waitingCount>0&&<> · {tr('В очереди')}: {waitingCount}</>}</button><button className={section === 'settings' ? 'active' : ''} aria-current={section === 'settings' ? 'page' : undefined} onClick={() => setSection('settings')}><Settings size={16}/>{tr("Настройки")}</button></footer>
     {tr(epic.accountError && <div className="account-notice" role="alert">{isEpicAuthRequired(epic.accountError) ? <EpicAuthError error={epic.accountError}/> : tr(epic.accountError)}<span>{tr("Вход доступен в меню аккаунта справа сверху.")}</span></div>)}
-    {section !== 'settings' && <AppUpdateNotice updates={appUpdates} onOpen={() => { setSettingsCategory('appupdates'); setSection('settings'); }}/>}
+    {(section !== 'settings' || settingsCategory !== 'appupdates') && <AppUpdateNotice updates={appUpdates} onOpen={() => {
+      setSettingsCategory('appupdates'); setSection('settings');
+      requestAnimationFrame(() => document.getElementById('settings-panel-appupdates')?.focus({preventScroll:true}));
+    }}/>}
     <ClosePrompt/>{tr(epic.dialog)}{tr(vault.dialog)}{tr(about && <AboutDialog onClose={() => setAbout(false)}/>)}
     <RedeemView active={redeemOpen} onClose={() => setRedeemOpen(false)} account={epic.account} onActivated={() => setLibraryRefresh(n => n + 1)} onLibrary={() => { setRedeemOpen(false); setSection('library'); setLibraryRefresh(n => n + 1); }}/>
   </div>;

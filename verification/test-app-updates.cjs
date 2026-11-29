@@ -31,6 +31,10 @@ export async function invoke(command,args={}) {
  if(command==='app_update_check'){
    if(f.checkError)throw Error(f.checkError);
    if(!args.manual&&!f.settings.enabled)return {status:'disabled',release:null,checkedAt:0,cached:false};
+   if(!args.manual&&f.holdFirstCheck){
+     f.holdFirstCheck=false;
+     return new Promise(resolve=>{window.finishBackgroundCheck=()=>resolve(f.result);});
+   }
    return args.manual?(f.manualResult||f.result):f.result;
  }
  if(command==='app_update_download'){
@@ -67,7 +71,7 @@ const appCore = core.replace(" throw Error('Unexpected updater UI command: '+com
 
 async function main() {
   const built = await esbuild.build({
-    stdin: { contents: `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{AppUpdateSettings,AppUpdateNotice,useAppUpdates}from'./src/AppUpdateSettings';import{setLanguagePreference,useLanguage}from'./src/i18n';window.chooseLanguage=setLanguagePreference;setLanguagePreference('en');function Harness(){useLanguage();const updates=useAppUpdates();const[open,setOpen]=useState(false);return <><button id="show-settings" onClick={()=>setOpen(true)}>Show settings</button><AppUpdateNotice updates={updates} onOpen={()=>setOpen(true)}/>{open&&<AppUpdateSettings updates={updates}/>}</>;}createRoot(document.getElementById('root')).render(<React.StrictMode><Harness/></React.StrictMode>);`, resolveDir: root, loader: 'tsx' },
+    stdin: { contents: `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{AppUpdateSettings,AppUpdateNotice,useAppUpdates}from'./src/AppUpdateSettings';import{setLanguagePreference,useLanguage}from'./src/i18n';window.chooseLanguage=setLanguagePreference;setLanguagePreference('en');function Harness(){useLanguage();const updates=useAppUpdates();const[open,setOpen]=useState(!window.fixture.startClosed);return <><button id="show-settings" onClick={()=>setOpen(true)}>Show settings</button>{open?<><button id="hide-settings" onClick={()=>setOpen(false)}>Hide settings</button><AppUpdateSettings updates={updates}/></>:<AppUpdateNotice updates={updates} onOpen={()=>setOpen(true)}/>}</>;}createRoot(document.getElementById('root')).render(<React.StrictMode><Harness/></React.StrictMode>);`, resolveDir: root, loader: 'tsx' },
     bundle: true, write: false,
     plugins: [{ name: 'mock-update-native', setup(build) {
       build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, args => ({ path: args.path, namespace: 'update-mock' }));
@@ -87,13 +91,18 @@ async function main() {
     const page = await context.newPage();
     page.on('pageerror', error => report.errors.push(error.message));
     await page.goto('http://um-update.invalid/');
-    await page.evaluate(value => { window.fixture = value; window.nativeCalls = []; }, { settings: { ...baseSettings }, result: { status: 'available', release: { ...release }, checkedAt, cached: false }, ...overrides });
-    await page.addScriptTag({ content: built.outputFiles[0].text });
-    await page.locator('#show-settings').click();
-    await page.locator('#app-update-settings').waitFor();
-    await page.waitForFunction(() => !document.querySelector('.app-update-state').textContent.includes('Loading update settings'));
+    await mountFixture(page, overrides);
+    if (!overrides.startClosed) {
+      await page.locator('#app-update-settings').waitFor();
+      await page.waitForFunction(() => !document.querySelector('.app-update-state').textContent.includes('Loading update settings'));
+    }
     return { page, context };
   }
+  async function mountFixture(page, overrides = {}) {
+    await page.evaluate(value => { window.fixture = value; window.nativeCalls = []; }, { settings: { ...baseSettings }, result: { status: 'available', release: { ...release }, checkedAt, cached: false }, ...overrides });
+    await page.addScriptTag({ content: built.outputFiles[0].text });
+  }
+
   const check = (name, details = {}) => report.checks.push({ name, passed: true, ...details });
   try {
     {
@@ -112,7 +121,7 @@ async function main() {
       });
       const page = await context.newPage(); page.on('pageerror', error => report.errors.push(error.message));
       await page.goto('http://um-settings.invalid/');
-      await page.evaluate(value => { window.nativeCalls = []; window.unexpectedSettingsCalls = []; window.fixture = value; }, { settings: { ...baseSettings }, result: { status: 'available', release: { ...release }, checkedAt, cached: false } });
+      await page.evaluate(value => { window.nativeCalls = []; window.unexpectedSettingsCalls = []; window.fixture = value; }, { settings: { ...baseSettings }, result: { status: 'available', release: { ...release }, checkedAt, cached: false }, holdFirstCheck:true });
       await page.addScriptTag({ content: app.outputFiles[0].text });
       const settings = page.locator('.workspace-footer').getByRole('button', { name: 'Настройки', exact: true });
       await settings.click();
@@ -143,9 +152,17 @@ async function main() {
       await page.getByRole('button', { name: 'Unreal Manager — Главная', exact: true }).click();
       await settings.click(); assert.equal(await selected('Хранилище'), 'true');
       await page.getByRole('button', { name: 'Unreal Manager — Главная', exact: true }).click();
-      await page.locator('.app-update-notice').getByRole('button', { name: 'Открыть обновление', exact: true }).click();
+      await page.evaluate(() => window.finishBackgroundCheck());
+      const updateNotice=page.getByRole('dialog',{name:'Доступно обновление Unreal Manager'});
+      await updateNotice.waitFor();
+      const box=await updateNotice.boundingBox();
+      const {width,height}=page.viewportSize();
+      assert(Math.abs(box.x+box.width/2-width/2)<2 && Math.abs(box.y+box.height/2-height/2)<2,'The update dialog is centered');
+      await page.screenshot({path:path.join(evidence,'update-notice-desktop.png')});
+      await updateNotice.getByRole('button', { name: 'Открыть обновление', exact: true }).click();
       assert.equal(await selected('Обновления приложения'), 'true');
       await page.getByRole('heading', { name: 'Обновления Unreal Manager', exact: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === 'settings-panel-appupdates');
       assert.equal(await callCount('app_update_settings_get'), 1); assert.equal(await callCount('app_update_check'), 1);
       check('Main navigation retains category; update notice opens app updater without another startup check');
       await page.screenshot({ path: path.join(evidence, 'settings-categories-desktop.png') });
@@ -185,6 +202,94 @@ async function main() {
       fs.writeFileSync(path.join(evidence, 'ui-report.json'), JSON.stringify(report, null, 2));
       console.log(`PASS ${report.checks.length} settings navigation checks; evidence ${evidence}`);
       return;
+    }
+    {
+      const {page, context} = await fixturePage({startClosed: true, holdFirstCheck: true});
+      await page.waitForFunction(() => typeof window.finishBackgroundCheck === 'function');
+      await page.evaluate(() => {
+        window.appFocused = false;
+        document.hasFocus = () => window.appFocused;
+        const blockingDialog = document.createElement('div');
+        blockingDialog.id = 'blocking-dialog';
+        blockingDialog.setAttribute('role','dialog');
+        blockingDialog.textContent = 'Engine installation fixture';
+        document.body.append(blockingDialog);
+        window.finishBackgroundCheck();
+      });
+      const notice = page.getByRole('dialog', {name:'Unreal Manager update available'});
+      assert.equal(await notice.count(), 0);
+      await page.evaluate(() => {
+        window.appFocused = true;
+        window.dispatchEvent(new Event('focus'));
+      });
+      assert.equal(await notice.count(), 0, 'An open engine wizard takes precedence');
+      await page.locator('#show-settings').focus();
+      await page.evaluate(async () => {
+        window.appFocused = false;
+        document.querySelector('#blocking-dialog').remove();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      assert.equal(await notice.count(), 0, 'A background window does not announce the update yet');
+      await page.evaluate(() => {
+        window.appFocused = true;
+        window.dispatchEvent(new Event('focus'));
+      });
+      await notice.waitFor();
+      assert.equal(await notice.getByRole('button', {name:'Close',exact:true}).evaluate(node => node === document.activeElement), true);
+      await page.keyboard.press('Escape');
+      await notice.waitFor({state:'hidden'});
+      assert.equal(await page.locator('#show-settings').evaluate(node => node === document.activeElement), true);
+      const noticePreference = 'unreal-manager.dismissed-app-update-notices.v1';
+      assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), noticePreference), [release.version]);
+      await page.reload();
+      await mountFixture(page, {startClosed:true});
+      await page.waitForFunction(() => window.nativeCalls.some(call => call.command === 'app_update_check'));
+      assert.equal(await notice.count(), 0, 'The same version stays dismissed after the app reloads');
+      await page.locator('#show-settings').click();
+      await page.getByRole('button', {name:'Check for updates',exact:true}).click();
+      await page.getByRole('button', {name:'Download update',exact:true}).waitFor();
+      await page.locator('#hide-settings').click();
+      assert.equal(await notice.count(), 0, 'Manual checks show results in settings only');
+      check('Open dialog and hidden window defer notice; Escape restores focus and dismissal survives restart');
+      await context.close();
+    }
+    {
+      const current = {status:'current', release:null, checkedAt, cached:false};
+      const manual = {status:'available', release:{...release}, checkedAt, cached:false};
+      const {page, context} = await fixturePage({result:current, manualResult:manual});
+      await page.getByRole('button',{name:'Check for updates',exact:true}).click();
+      await page.getByRole('button',{name:'Download update',exact:true}).waitFor();
+      await page.locator('#hide-settings').click();
+      assert.equal(await page.getByRole('dialog',{name:'Unreal Manager update available'}).count(),0);
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check' && call.args.manual === true).length),1);
+      check('A manually discovered release is actionable in settings and does not show a centered notice');
+      await context.close();
+    }
+    {
+      const now = Math.floor(Date.now() / 1000);
+      const {page, context} = await fixturePage({
+        startClosed:true,
+        result:{status:'deferred',release:null,checkedAt:0,cached:false,nextCheckAt:now+6*60*60},
+      });
+      await page.waitForFunction(() => window.nativeCalls.some(call => call.command === 'app_update_check'));
+      await page.evaluate(result => {
+        const clock = Date.now.bind(Date);
+        window.clockOffset = 60_000;
+        Date.now = () => clock() + window.clockOffset;
+        window.fixture.result = result;
+        window.dispatchEvent(new Event('focus'));
+      }, {status:'available',release:{...release,version:'0.9.99'},checkedAt:now,cached:false});
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check').length),1,'Focus before the deadline does not check again');
+      await page.evaluate(() => {
+        window.clockOffset = 7 * 60 * 60_000;
+        window.dispatchEvent(new Event('focus'));
+      });
+      const notice = page.getByRole('dialog',{name:'Unreal Manager update available'});
+      await notice.getByText('0.9.99',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check' && call.args.manual === false).length),2);
+      await notice.getByRole('button',{name:'Close',exact:true}).click();
+      check('A long-running app checks again only after the next native deadline and shows a newer release');
+      await context.close();
     }
     {
       const { page, context } = await fixturePage();
