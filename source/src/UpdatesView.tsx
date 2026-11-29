@@ -1,10 +1,12 @@
 import { tr, getLocale } from './i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { RefreshCw, Download, CheckCircle2, AlertCircle, PackageOpen } from 'lucide-react';
+import { RefreshCw, Download, CheckCircle2, AlertCircle, PackageOpen, X } from 'lucide-react';
 import { PageActions } from './PageActions';
 import { FabCover, type FabItem } from './EpicLibrary';
-import type { VaultPackage, UpdateTransfer } from './Vault';
+import {queueUpdateTransfer, type VaultPackage, type UpdateTransfer} from './Vault';
+import type {VaultQueueItem} from './VaultQueue';
+import {getPreference, setPreference} from './preferences';
 import { updateChoices } from './lib/updateChoices';
 import { engineVersion } from './lib/materialVersions';
 type Check = {
@@ -25,8 +27,17 @@ type RowResult = {
     choice: string;
 };
 const size = (n: number) => n >= 1073741824 ? `${(n / 1073741824).toFixed(2)} ГБ` : `${(n / 1048576).toFixed(1)} МБ`;
-export function UpdatesView({ items, account, busy, onDownload, onCount, onProjectUpdate, transfers }: {
+const dismissedKey='unreal-manager.dismissed-updates.v1';
+function readDismissed():Record<string,string>{
+    try {
+        const value:unknown=JSON.parse(getPreference(dismissedKey)||'{}');
+        return value && typeof value==='object' && !Array.isArray(value)
+            ? Object.fromEntries(Object.entries(value).filter(([,id])=>typeof id==='string')) : {};
+    } catch {return {};}
+}
+export function UpdatesView({ items, account, busy, onDownload, onCount, onProjectUpdate, transfers, queueItems=[] }: {
     transfers: Record<string, UpdateTransfer>;
+    queueItems?: VaultQueueItem[];
     items: VaultPackage[];
     account: {
         signedIn: boolean;
@@ -56,6 +67,11 @@ export function UpdatesView({ items, account, busy, onDownload, onCount, onProje
                 setLibrary(cache?.items || []); }).catch(() => { });
         return () => { generation.current++; stop.current = true; };
     }, [account.signedIn, account.displayName]);
+    const [dismissed,setDismissed]=useState(readDismissed);
+    function dismiss(currentId:string,newId:string) {
+        const next={...dismissed,[currentId]:newId};
+        setDismissed(next);setPreference(dismissedKey,JSON.stringify(next));
+    }
     const rows = useMemo(() => items.map(local => {
         const item = library.find(i => !!local.assetId && i.id === local.assetId);
         const options = item ? updateChoices(local, item) : { choices: [], defaultKey: '' };
@@ -64,16 +80,21 @@ export function UpdatesView({ items, account, busy, onDownload, onCount, onProje
         const result = results[local.id]?.choice === choice ? results[local.id] : undefined;
         const check = result?.check;
         const status = check?.status === 'available' && items.some(p => p.id === check.latestId) ? 'downloaded' : check?.status;
-        const raw = transfers[local.id];
+        const entry = status==='available' && selected ? queueItems.find(q=>q.assetId===item?.id && q.artifactId===selected.artifactId && q.selectedEngine===selected.engine) : undefined;
+        const raw = transfers[local.id] || (entry ? queueUpdateTransfer(entry) : undefined);
         const transfer = raw?.state === 'done' && check && raw.newId !== check.latestId ? undefined : raw;
         return { local, item, options, choice, selected, result, status, transfer };
-    }), [items, library, choices, results, transfers]);
-    const visible = rows.filter(r => r.status === 'available' || r.status === 'downloaded' || r.transfer);
+    }), [items, library, choices, results, transfers, queueItems]);
+    const visible = rows.filter(r => {
+        const readyId=r.transfer?.state==='done'?r.transfer.newId:r.status==='downloaded'?r.result?.check?.latestId:undefined;
+        if(readyId && dismissed[r.local.id]===readyId)return false;
+        return r.status==='available'||r.status==='downloaded'||!!r.transfer;
+    });
     const issues = rows.filter(r => r.result?.error || !r.selected || !r.item);
     const available = rows.filter(r => r.status === 'available' && r.transfer?.state !== 'done').length;
     useEffect(() => onCount(available), [available, onCount]);
     const checkUpdates = async () => {
-        if (lock.current || busy || !account.signedIn)
+        if (lock.current || !account.signedIn)
             return;
         lock.current = true;
         stop.current = false;
@@ -131,25 +152,25 @@ export function UpdatesView({ items, account, busy, onDownload, onCount, onProje
         }
     };
     return <div className="content updates-content">
-  <PageActions><button disabled={running || busy || !account.signedIn || !items.length} onClick={() => void checkUpdates()}><RefreshCw size={17} className={running ? 'spin' : ''}/>{tr(running ? 'Проверяем…' : 'Проверить обновления')}</button></PageActions>
+  <PageActions><button disabled={running || !account.signedIn || !items.length} onClick={() => void checkUpdates()}><RefreshCw size={17} className={running ? 'spin' : ''}/>{tr(running ? 'Проверяем…' : 'Проверить обновления')}</button></PageActions>
   <div className="updates-intro"><div><h3>{tr("Доступные обновления")}</h3><p>{tr("Обновите материал в Vault одним нажатием. Заменить файлы в проекте можно отдельно, после загрузки.")}</p></div><strong>{tr(available)}<small>{tr("доступно")}</small></strong></div>
   {tr(!account.signedIn && <p className="error-text">{tr("Для проверки войдите в Epic через меню аккаунта.")}</p>)}
   {tr(error && <p role="alert" className="error-text">{tr(error)}</p>)}
   {tr(running && <div className="updates-running" role="status"><RefreshCw size={19} className="spin"/><span>{tr(progress)}</span><button disabled={stopping} onClick={() => { stop.current = true; setStopping(true); }}>{tr(stopping ? 'Завершаем текущий запрос…' : 'Остановить проверку')}</button></div>)}
   <p className="muted">{tr(checkedAt ? `Проверка: ${new Date(checkedAt).toLocaleString(getLocale())}` : 'Нажмите «Проверить обновления», чтобы найти новые версии.')}</p>
   <div className="updates-list">{tr(visible.map(({ local, item, selected, result, status, transfer }) => {
-            const active = transfer?.state === 'preparing' || transfer?.state === 'downloading';
+            const active = transfer?.state === 'queued' || transfer?.state === 'preparing' || transfer?.state === 'downloading';
             const ready = transfer?.state === 'done' || status === 'downloaded';
             const newId = transfer?.newId || result?.check?.latestId;
             return <article className="update-card" key={local.id}>
-    <div className="update-card-heading"><div className="transfer-art">{tr(item ? <FabCover item={item}/> : <PackageOpen size={26}/>)}</div><div className="update-title"><h3>{local.title}</h3><p>{tr({ Asset: 'Ассет', Project: 'Проект', Plugin: 'Плагин' }[local.kind] || local.kind)}{tr(" · UE ")}{tr(selected?.engine || local.engines.map(engineVersion).join(', '))}</p></div><span className="update-status">{tr(active ? <><RefreshCw size={16} className="spin"/>{tr("Обновляется")}</> : transfer?.state === 'error' ? <><AlertCircle size={16}/>{tr("Не удалось обновить")}</> : ready ? <><CheckCircle2 size={16}/>{tr("Обновлено в Vault")}</> : 'Доступно обновление')}</span></div>
+    <div className="update-card-heading"><div className="transfer-art">{tr(item ? <FabCover item={item}/> : <PackageOpen size={26}/>)}</div><div className="update-title"><h3>{local.title}</h3><p>{tr({ Asset: 'Ассет', Project: 'Проект', Plugin: 'Плагин' }[local.kind] || local.kind)}{tr(" · UE ")}{tr(selected?.engine || local.engines.map(engineVersion).join(', '))}</p></div><span className="update-status">{tr(transfer?.state==='queued' ? 'В очереди' : active ? <><RefreshCw size={16} className="spin"/>{tr("Обновляется")}</> : transfer?.state === 'error' ? <><AlertCircle size={16}/>{tr("Не удалось обновить")}</> : ready ? <><CheckCircle2 size={16}/>{tr("Обновлено в Vault")}</> : 'Доступно обновление')}</span></div>
     {tr(result?.check && !ready && <div className="update-summary"><span>{tr("Изменено: ")}<b>{tr(result.check.changed)}</b></span><span>{tr("Добавлено: ")}<b>{tr(result.check.added)}</b></span><span>{tr("Загрузка: ")}<b>{tr("до ")}{tr(size(result.check.downloadBytes))}</b></span></div>)}
-    {tr(active && <div className="update-transfer" role="status"><progress max={100} value={transfer.percent ?? undefined}/><span>{tr(transfer.phase)}{tr(transfer.percent !== null ? ` · ${transfer.percent}%` : '')}</span></div>)}
+    {tr(active && transfer.state!=='queued' && <div className="update-transfer" role="status"><progress max={100} value={transfer.percent ?? undefined}/><span>{tr(transfer.phase)}{tr(transfer.percent !== null ? ` · ${transfer.percent}%` : '')}</span></div>)}
     {tr(transfer?.state === 'error' && <p className="error-text" role="alert">{tr(transfer.phase)}</p>)}
-    {tr(!active && <div className="update-footer"><span className="muted">{tr(ready ? 'Копия готова. Файлы проектов пока не изменены.' : 'Старая копия сохранится.')}</span>{tr(ready ? <button disabled={busy || running || !items.some(p => p.id === newId)} onClick={() => onProjectUpdate(local, newId)}><PackageOpen size={17}/>{tr(local.kind === 'Plugin' ? 'Обновить установленный плагин…' : 'Обновить в проекте…')}</button> : item && selected && <button className="primary" disabled={busy || running} onClick={() => onDownload(item, selected.artifactId, selected.engine, local.id)}><Download size={17}/>{tr(transfer?.state === 'error' ? 'Повторить' : 'Обновить')}</button>)}</div>)}
+    {tr(!active && <div className="update-footer"><span className="muted">{tr(ready ? 'Копия готова. Файлы проектов пока не изменены.' : 'Старая копия сохранится.')}</span>{tr(ready ? <><button disabled={busy || running || !items.some(p => p.id === newId)} onClick={() => onProjectUpdate(local, newId)}><PackageOpen size={17}/>{tr(local.kind === 'Plugin' ? 'Обновить установленный плагин…' : 'Обновить в проекте…')}</button>{newId&&<button className="icon" aria-label={tr(`Убрать из списка: ${local.title}`)} title={tr('Убрать из списка')} onClick={()=>dismiss(local.id,newId)}><X size={17}/></button>}</> : item && selected && <button className="primary" onClick={() => onDownload(item, selected.artifactId, selected.engine, local.id)}><Download size={17}/>{tr(transfer?.state === 'error' ? 'Повторить' : 'Обновить')}</button>)}</div>)}
    </article>;
         }))}</div>
   {tr(!visible.length && !running && <div className="downloads-empty">{tr(!items.length ? 'Сначала скачайте материалы или подключите Epic Vault в настройках.' : checkedAt ? 'Доступных обновлений не найдено.' : 'Здесь появятся только материалы, для которых найдено обновление.')}</div>)}
-  {tr(!!checkedAt && issues.length > 0 && <details className="update-check-issues"><summary>{tr("Не удалось проверить: ")}{tr(issues.length)}</summary>{tr(issues.map(({ local, item, options, choice, result }) => <div key={local.id}><b>{local.title}</b><p className="muted">{tr(result?.error || (!item ? 'Нет соответствия в библиотеке Fab.' : !options.choices.length ? 'Нет пакета для исходной версии UE.' : 'Уточните версию для проверки.'))}</p>{tr(item && options.choices.length > 0 && <select aria-label={tr(`Версия UE: ${local.title}`)} disabled={busy || running} value={choice} onChange={e => setChoices(old => ({ ...old, [local.id]: e.target.value }))}><option value="">{tr("Выберите версию")}</option>{tr(options.choices.map(v => <option key={v.key} value={v.key}>{tr("UE ")}{tr(v.engine)}{tr(" · ")}{tr(v.artifactId)}</option>))}</select>)}</div>))}<p className="muted">{tr("После выбора версии повторите проверку.")}</p></details>)}
+  {tr(!!checkedAt && issues.length > 0 && <details className="update-check-issues"><summary>{tr("Не удалось проверить: ")}{tr(issues.length)}</summary>{tr(issues.map(({ local, item, options, choice, result }) => <div key={local.id}><b>{local.title}</b><p className="muted">{tr(result?.error || (!item ? 'Нет соответствия в библиотеке Fab.' : !options.choices.length ? 'Нет пакета для исходной версии UE.' : 'Уточните версию для проверки.'))}</p>{tr(item && options.choices.length > 0 && <select aria-label={tr(`Версия UE: ${local.title}`)} disabled={running} value={choice} onChange={e => setChoices(old => ({ ...old, [local.id]: e.target.value }))}><option value="">{tr("Выберите версию")}</option>{tr(options.choices.map(v => <option key={v.key} value={v.key}>{tr("UE ")}{tr(v.engine)}{tr(" · ")}{tr(v.artifactId)}</option>))}</select>)}</div>))}<p className="muted">{tr("После выбора версии повторите проверку.")}</p></details>)}
  </div>;
 }

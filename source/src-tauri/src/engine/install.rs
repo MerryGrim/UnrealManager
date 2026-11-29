@@ -231,6 +231,7 @@ fn idle_checkpoint_due(last:Instant)->bool{
 }
 #[tauri::command]
 pub fn engine_cancel(state: tauri::State<'_, EngineState>, id: String) -> Result<(), String> {
+    if state.queue.stop_waiting(&id)? { return Ok(()); }
     let mut task = state.stoppable_task.lock().map_err(|_| "Ошибка состояния")?;
     if task.as_deref() != Some(&id) {
         return Err("На этом этапе остановка недоступна.".into());
@@ -242,8 +243,9 @@ pub fn engine_cancel(state: tauri::State<'_, EngineState>, id: String) -> Result
     Ok(())
 }
 #[tauri::command]
-pub fn engine_pause(state:tauri::State<'_,EngineState>,paused:bool)->Result<(),String>{
+pub fn engine_pause(state:tauri::State<'_,EngineState>,paused:bool,id:Option<String>)->Result<(),String>{
     let _control = state.stoppable_task.lock().map_err(|_| "Ошибка состояния")?;
+    if id.as_deref().is_some_and(|id| !state.queue.running(Some(id))) {return Err("На этом этапе пауза недоступна".into());}
     if !state.active.load(Ordering::SeqCst)||state.cancel.load(Ordering::SeqCst)||!state.pause_available.load(Ordering::SeqCst){return Err("На этом этапе пауза недоступна".into());}
     state.paused.store(paused,Ordering::SeqCst);Ok(())
 }
@@ -802,27 +804,15 @@ pub async fn engine_install(
     on_progress: tauri::ipc::Channel<Progress>,
 ) -> Result<String, String> {
     let _update_operation=crate::app_updates::operation()?;
-    if state.active.swap(true, Ordering::SeqCst) {
-        return Err("Уже выполняется операция с движком".into());
-    }
-    let _busy = Busy(&state.active);
-    if vault.active.swap(true, Ordering::SeqCst) {
-        return Err("Дождитесь текущей операции с хранилищем".into());
-    }
-    let _vault = Busy(&vault.active);
-    state.cancel.store(false, Ordering::SeqCst);
-    state.paused.store(false,Ordering::SeqCst);
-    state.pause_available.store(false,Ordering::SeqCst);
-    state.suspend.store(false,Ordering::SeqCst);state.resumable.store(false,Ordering::SeqCst);
-    let _pause_scope=PauseScope(&state);
-    let mut plan = state
-        .plan
-        .lock()
-        .map_err(|_| "Ошибка состояния")?
-        .as_ref()
-        .filter(|p| p.info.id == id)
-        .cloned()
-        .ok_or("Подготовьте установку заново")?;
+    let draft = state.plan.lock().map_err(|_| "Ошибка состояния")?.as_ref().filter(|plan| plan.info.id == id).cloned();
+    let mut plan = match draft {
+        Some(plan) => plan,
+        None => {
+            let saved_id = id.clone();
+            tauri::async_runtime::spawn_blocking(move || super::resume::verified_plan(&saved_id)).await.map_err(|_| "Не удалось прочитать сохранённую задачу")??
+        }
+    };
+    let ticket = state.queue.reserve(&id, &plan.info.path)?;
     if !plan.info.conflicts.is_empty() {
         return Err("Есть локальные изменения. Установка не начата.".into());
     }
@@ -830,6 +820,22 @@ pub async fn engine_install(
     plan.resume_stage=Some(stage.clone());
     let _=on_progress.send(Progress{phase:"Сохраняем задачу установки".into(),done:0,total:0,percent:0,network_bytes:0,processed_bytes:0,total_bytes:0,files_done:0,files_total:0,paused:false,can_pause:false,..Default::default()});
     plan=tauri::async_runtime::spawn_blocking(move||{super::resume::save(&plan)?;Ok::<_,String>(plan)}).await.map_err(|_|"Сохранение установки прервано")??;
+    let (_engine, _vault) = match ticket.claim(&state, &vault)? {
+        Some(leases) => leases,
+        None => {
+            drop(plan);
+            let _ = on_progress.send(Progress { phase: "В очереди".into(), can_stop: true, ..Default::default() });
+            let leases = ticket.wait(&state, &vault).await?;
+            let saved_id = id.clone();
+            plan = tauri::async_runtime::spawn_blocking(move || super::resume::verified_plan(&saved_id)).await.map_err(|_| "Не удалось прочитать сохранённую задачу")??;
+            leases
+        }
+    };
+    state.cancel.store(false, Ordering::SeqCst);
+    state.paused.store(false,Ordering::SeqCst);
+    state.pause_available.store(false,Ordering::SeqCst);
+    state.suspend.store(false,Ordering::SeqCst);
+    let _pause_scope=PauseScope(&state);
     state.resumable.store(true,Ordering::SeqCst);
     super::access::create_directory(&stage,"staging")?;
     let _installation_lock = lock_installation(&target(&plan.info.path)?)?;
@@ -1084,7 +1090,9 @@ pub async fn engine_install(
     super::resume::check_suspend(Some(&state.suspend))?;
     super::resume::remove(&plan.info.id)?;
     state.resumable.store(false,Ordering::SeqCst);
-    *state.plan.lock().map_err(|_| "Ошибка состояния")? = None;
+    if let Ok(mut draft) = state.plan.lock() {
+        if draft.as_ref().is_some_and(|p| p.info.id == id) { *draft = None; }
+    }
     emit("Движок установлен", 1, 1, network);
     let mut result=match cleanup {
         Ok(())=>format!("{} установлена. Временные файлы очищены.",plan.info.build),
@@ -2007,6 +2015,7 @@ pub async fn engine_recover(
 ) -> Result<(), String> {
     let on_progress:Option<tauri::ipc::Channel<Progress>>=on_progress.map(|id|id.channel_on(webview));
     let _update_operation=crate::app_updates::operation()?;
+    state.queue.check_path(&path)?;
     if state.active.swap(true, Ordering::SeqCst) {
         return Err("Дождитесь текущей операции".into());
     }

@@ -166,9 +166,9 @@ fn published_build(app: &str, build: &str) -> Option<&'static str> {
 /// https://www.unrealengine.com/blog/unreal-engine-4-27-released
 /// https://www.unrealengine.com/news/unreal-engine-5-8-is-now-available
 fn historical_windows_hotfix(app: &str, build: &str, label: &str) -> bool {
-    // Empty labels occur only when reading the public Windows Live catalog cache,
-    // whose previous schema omitted the label returned by Epic's asset endpoint.
-    if !matches!(label, "Live" | "") {
+    // Epic's Windows asset endpoint takes label=Live and can return the
+    // platform-qualified labelName "Live-Windows". The offline catalog omits it.
+    if !matches!(label, "" | "Live" | "Live-Windows") {
         return false;
     }
     let Some((version, rest)) = build.split_once('-') else {
@@ -484,6 +484,31 @@ mod tests {
         assert_eq!(counts, BTreeMap::from([("preview", 1), ("stable", 37)]));
     }
     #[test]
+    fn windows_live_asset_response_keeps_offline_channels_after_refresh() {
+        let metadata = serde_json::json!({"title": "Unreal Engine"});
+        for (app, build) in OBSERVED_WINDOWS_LIVE_BUILDS {
+            let asset = EpicAsset {
+                app_name: app.into(),
+                build_version: build.into(),
+                label_name: "Live-Windows".into(),
+                ..Default::default()
+            };
+            let expected = if app == "UE_5.9" { "preview" } else { "stable" };
+            for cached in [None, Some("unknown")] {
+                assert_eq!(
+                    initial_channel(&asset, cached).0,
+                    expected,
+                    "{app}: {cached:?}"
+                );
+            }
+            assert_eq!(
+                classify(app, build, &asset.label_name, Some(&metadata)),
+                expected,
+                "{app} after metadata refresh"
+            );
+        }
+    }
+    #[test]
     fn historical_hotfix_fallback_requires_the_entire_bounded_launcher_identity() {
         for (app, build, label) in [
             ("UE_5.6", "5.6.0-44394996+++UE5+Release-5.6-Windows", "Live"),
@@ -499,6 +524,16 @@ mod tests {
             ("UE_5.5", "5.6.1-44394996+++UE5+Release-5.6-Windows", "Live"),
             ("UE_5.6", "5.6.1-44394996+++UE5+Release-5.6-Mac", "Live"),
             ("UE_5.6", "5.6.1-44394996+++UE5+Release-5.6-Windows", "Dev"),
+            (
+                "UE_5.6",
+                "5.6.1-44394996+++UE5+Release-5.6-Windows",
+                "Live-Mac",
+            ),
+            (
+                "UE_5.6",
+                "5.6.1-44394996+++UE5+Release-5.6-Windows",
+                "Live-Windows-Dev",
+            ),
             (
                 "UE_5.6",
                 "5.6.1-44394996+++UE5+Release-5.6-custom-Windows",
@@ -541,7 +576,7 @@ mod tests {
         let asset = EpicAsset {
             app_name: "UE_5.6".into(),
             build_version: "5.6.1-44394996+++UE5+Release-5.6-Windows".into(),
-            label_name: "Live".into(),
+            label_name: "Live-Windows".into(),
             ..Default::default()
         };
         assert_eq!(initial_channel(&asset, None), ("stable", true));

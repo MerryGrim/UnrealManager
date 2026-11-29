@@ -4,8 +4,8 @@ An independent, lightweight Unreal Engine manager for **Windows x64**.
 Manage engines, projects, Fab assets, Vault content and plugins in one desktop
 application, without a game storefront.
 
-**Version 0.9.16.** Update from 0.9.13 through 0.9.15 under **Settings → App updates**.
-See the [0.9.16 change notes](source/CHANGELOG.md).
+**Version 0.9.17.** Update from 0.9.13 through 0.9.16 under **Settings → App updates**.
+See the [0.9.17 change notes](source/CHANGELOG.md).
 
 **Upgrading from 0.9.12 or older:** install 0.9.13 manually once with Setup or
 the portable ZIP, preserving your existing profile. This release establishes a
@@ -62,12 +62,15 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
   local TXT you choose, with full keys, product names and separate reasons.
   Owning a product does not prove that the key was used. Export does not add keys
   to application settings or history.
-- Install, verify, modify or remove engines with component selection.
+- Install, verify, modify or remove engines with component selection. While an
+  engine downloads, you can queue another installation or update and follow each
+  job in Downloads.
 - Reuse an existing folder for the exact available build: verify selected files
   by SHA-1 and download missing components, even without old Epic/UM metadata.
   Unknown files remain in place and conflicting content blocks replacement.
-- Browse separate stable and preview engine groups. Explicit Epic metadata
-  determines the channel; unresolved entries show **Channel unconfirmed**.
+- Browse separate stable and preview engine groups. The Windows catalogue keeps
+  UE 4.0–4.27 and 5.0–5.8 hotfixes in **Stable releases** and UE 5.9 Preview 2 in
+  **Preview versions**. Unresolved entries show **Channel unconfirmed**.
 - Recheck prerequisite receipts after a Windows reinstall, including when
   portable settings were copied from the previous system.
 - Check access rights before fresh engine installs, updates and resumes. A
@@ -100,7 +103,8 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
   project type clears an earlier existing-project destination before copying.
 - Pause downloads, resume through HTTP Range, and restore saved tasks after restart.
   Continuing a saved task is initiated by the user.
-- Queue asset downloads to Vault with one active transfer. Reorder waiting items
+- Queue Fab downloads and updates from Updates, Library or Plugins while another
+  transfer runs. Vault downloads run one at a time. Reorder waiting items
   by dragging or using the keyboard controls. Restored queues wait for an explicit
   start; project copying remains a separate action.
 - Download history, tray behavior, speed and storage settings, and nine interface
@@ -128,7 +132,9 @@ prerequisite execution was verified in this release check. See
 [existing-engine behavior and limits](source/ENGINE-DISCOVERY.md).
 GitHub application updates support installed and portable editions. **Settings → App updates** offers
 stable/beta channels, a startup check at most daily, manual checks, verified downloads
-and apply with restart. No update service or permanent helper is installed.
+and apply with restart. **Clear downloaded packages** removes staged app updates
+and reports the space freed. A pending update can be downloaded again.
+No update service or permanent helper is installed.
 Version 0.9.13 is a manual upgrade: it publishes no automatic-update manifest or
 payload, so an older updater skips it. Subsequent signed updates use the new
 identity embedded in 0.9.13.
@@ -148,11 +154,11 @@ Software-rendering configuration is distinct from measured GPU activity on a
 particular machine. See the [runtime measurement procedure](verification/README.md).
 Windows desktop composition is outside the application's rendering policy.
 
-## Download 0.9.16
+## Download 0.9.17
 
-[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.16/UnrealManager-0.9.16-Windows-x64-Setup.exe) ·
-[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.16/UnrealManager-0.9.16-Windows-x64-Portable.zip) ·
-[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.16)
+[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.17/UnrealManager-0.9.17-Windows-x64-Setup.exe) ·
+[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.17/UnrealManager-0.9.17-Windows-x64-Portable.zip) ·
+[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.17)
 
 The installer installs for the current user. For portable use, extract the ZIP to
 a writable directory and keep `portable.marker` beside `unreal-manager.exe`.

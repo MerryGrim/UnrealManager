@@ -23,7 +23,7 @@ type CheckResult = {
 };
 type Progress = { phase: string; received: number; total: number; percent: number };
 type UpdateError = { title: string; detail: string };
-type Phase = 'loading' | 'idle' | 'checking' | 'saving' | 'downloading' | 'applying';
+type Phase = 'loading' | 'idle' | 'checking' | 'saving' | 'downloading' | 'applying' | 'cleaning';
 type Startup = { settings: UpdateSettings; result: CheckResult | null; error: UpdateError | null };
 
 // A shared promise also covers React StrictMode's development remount. There is
@@ -50,6 +50,7 @@ export function useAppUpdates() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [error, setError] = useState<UpdateError | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
+  const [cleanedBytes, setCleanedBytes] = useState<number | null>(null);
   const [dismissedVersion, setDismissedVersion] = useState('');
   const lock = useRef(false);
 
@@ -115,6 +116,7 @@ export function useAppUpdates() {
     lock.current = true;
     setPhase('downloading');
     setError(null);
+    setCleanedBytes(null);
     setProgress(null);
     const onProgress = new Channel<Progress>();
     onProgress.onmessage = value => {
@@ -127,6 +129,28 @@ export function useAppUpdates() {
       setResult(previous => previous ? { ...previous, release: verified } : previous);
     } catch (reason) {
       setError({ title: 'Не удалось скачать обновление.', detail: String(reason) });
+    } finally {
+      lock.current = false;
+      setPhase('idle');
+    }
+  }
+
+  async function cleanDownloads() {
+    if (!settings?.configured || !settings.supported || lock.current) return;
+    lock.current = true;
+    setPhase('cleaning');
+    setError(null);
+    setCleanedBytes(null);
+    try {
+      const version = result?.release?.version;
+      const cleanup = await invoke<{ removedBytes: number; staged: boolean; error: string | null }>('app_update_clean_downloads', { version: version ?? null });
+      setResult(previous => previous?.release && previous.release.version === version
+        ? { ...previous, release: { ...previous.release, staged: cleanup.staged } } : previous);
+      setProgress(null);
+      setCleanedBytes(cleanup.removedBytes);
+      if (cleanup.error) setError({ title: 'Не удалось очистить все пакеты обновлений.', detail: cleanup.error });
+    } catch (reason) {
+      setError({ title: 'Не удалось очистить все пакеты обновлений.', detail: String(reason) });
     } finally {
       lock.current = false;
       setPhase('idle');
@@ -152,10 +176,10 @@ export function useAppUpdates() {
 
   const release = result?.release ?? null;
   return {
-    settings, result, phase, error, progress, release,
+    settings, result, phase, error, progress, release, cleanedBytes,
     busy: phase !== 'idle',
     showNotice: !!(settings?.enabled && settings.configured && settings.supported && release && release.version !== dismissedVersion),
-    check, save, download, apply,
+    check, save, download, apply, cleanDownloads,
     dismiss: () => setDismissedVersion(release?.version ?? ''),
   };
 }
@@ -171,7 +195,7 @@ export function AppUpdateNotice({ updates, onOpen }: { updates: Controller; onOp
 }
 
 export function AppUpdateSettings({ updates }: { updates: Controller }) {
-  const { settings, result, release, phase, busy, progress, error } = updates;
+  const { settings, result, release, phase, busy, progress, error, cleanedBytes } = updates;
   const [confirm, setConfirm] = useState(false);
   const applyButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -189,6 +213,7 @@ export function AppUpdateSettings({ updates }: { updates: Controller }) {
   let status = 'Проверка ещё не выполнялась.';
   if (phase === 'loading') status = 'Настройки обновлений загружаются…';
   else if (phase === 'checking') status = 'Проверяем обновления…';
+  else if (phase === 'cleaning') status = 'Очищаем скачанные пакеты…';
   else if (phase === 'downloading') status = verifying ? 'Проверяем пакет обновления…' : 'Загрузка обновления…';
   else if (phase === 'applying') status = 'Подготавливаем перезапуск…';
   else if (settings && !supported) status = 'Обновления недоступны для этой сборки.';
@@ -208,6 +233,11 @@ export function AppUpdateSettings({ updates }: { updates: Controller }) {
     {release && <div className="app-update-release"><p><strong>{release.version}</strong>{release.staged && <span className="status-ok">{tr('Проверенный пакет')}</span>}</p>{release.notes && <details><summary>{tr('Изменения выпуска')}</summary><pre>{release.notes}</pre></details>}</div>}
     {error && <div className="error-text" role="alert"><p>{tr(error.title)}</p><details><summary>{tr('Подробности ошибки')}</summary><pre>{tr(error.detail)}</pre></details></div>}
     <div className="app-update-actions"><button disabled={busy || (!!settings && !supported)} onClick={() => void updates.check()}><RefreshCw size={16}/>{tr('Проверить обновления')}</button>{release && supported && (release.staged ? <button ref={applyButton} className="primary" disabled={busy} onClick={() => setConfirm(true)}>{tr('Установить и перезапустить')}</button> : <button className="primary" disabled={busy} onClick={() => void updates.download()}><Download size={16}/>{tr('Скачать обновление')}</button>)}</div>
+    {supported && <div className="setting-row"><div><b>{tr('Скачанные пакеты обновлений')}</b><span>{tr('После очистки ожидающее установки обновление можно скачать снова.')}</span>
+      {cleanedBytes !== null && (cleanedBytes > 0 || !error) && <span role="status">{cleanedBytes > 0
+        ? <>{tr('Освобождено места')} {new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(cleanedBytes / 1_000_000)}</>
+        : tr('Пакетов для очистки нет.')}</span>}</div>
+      <button disabled={busy} onClick={() => void updates.cleanDownloads()}>{tr('Очистить скачанные пакеты')}</button></div>}
     {confirm && createPortal(<div className="modal-backdrop app-update-backdrop" onKeyDown={event => {
       if (event.key === 'Escape') closeConfirmation();
       if (event.key === 'Tab') {

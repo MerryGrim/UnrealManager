@@ -169,6 +169,17 @@ pub async fn vault_prepare(app: tauri::AppHandle, epic: tauri::State<'_, super::
     *state.plan.lock().map_err(|_| "Ошибка состояния загрузки")?=Some(plan);
     Ok(info)
 }
+#[tauri::command]
+pub async fn vault_queue_install_preview(app:tauri::AppHandle,epic:tauri::State<'_,super::epic::EpicState>,id:String,artifact:String,engine_version:String,kind:String,project:String,project_name:Option<String>)->Result<(Package,Option<InstallPreview>),String>{
+ let _operation=crate::app_updates::operation()?;
+ let plan=prepare_locked(&app,&epic,&id,&artifact,&engine_version,None).await?;
+ let info=plan.info;
+ if info.kind!=kind{return Ok((info,None));}
+ tauri::async_runtime::spawn_blocking(move||{
+  let checked=preview(&info,&project,project_name.as_deref())?;
+  Ok((info,Some(checked)))
+ }).await.map_err(|_|"Проверка установки прервана")?
+}
 async fn prepare_locked(app:&tauri::AppHandle,epic:&crate::epic::EpicState,id:&str,artifact:&str,engine_version:&str,account:Option<&str>)->Result<Plan,String>{
     let (item, manifest) = super::epic::download_manifest_bound(app,epic,id,artifact,account).await?;
     if !item.versions.iter().any(|v| v.artifact_id==artifact && v.engines.iter().any(|e|e.trim_start_matches("UE_")==engine_version) && (v.platforms.is_empty() || v.platforms.iter().any(|p|p.to_lowercase().contains("win")))) {
@@ -205,11 +216,19 @@ pub async fn vault_download(app:tauri::AppHandle,state: tauri::State<'_, VaultSt
     let _update_operation=crate::app_updates::operation()?;
     if state.active.swap(true, Ordering::SeqCst) { return Err("Уже выполняется загрузка".into()); }
     let _busy = Busy(&state.active); state.cancel.store(false, Ordering::SeqCst);
-    if let Some(intent)=intent {if !matches!(intent.mode.as_str(),"vault"|"install")||intent.project.len()>2000||intent.project_name.len()>100||intent.engine_version.len()>100{return Err("Некорректное действие после загрузки".into());}let mut plan=state.plan.lock().map_err(|_|"Ошибка состояния")?;let prepared=plan.as_mut().filter(|p|p.info.id==id).ok_or("Подготовьте загрузку заново")?;if project_intent_needs_destination(&prepared.info,&intent){return Err(PROJECT_DESTINATION_REQUIRED.into());}prepared.intent=Some(intent);}
+    if let Some(intent)=intent {
+        let accepted=(||{
+            if !matches!(intent.mode.as_str(),"vault"|"install")||intent.project.len()>2000||intent.project_name.len()>100||intent.engine_version.len()>100{return Err("Некорректное действие после загрузки");}
+            let mut slot=state.plan.lock().map_err(|_|"Ошибка состояния")?;
+            let plan=slot.as_mut().filter(|p|p.info.id==id).ok_or("Подготовьте загрузку заново")?;
+            if project_intent_needs_destination(&plan.info,&intent){return Err(PROJECT_DESTINATION_REQUIRED);}
+            plan.intent=Some(intent);Ok(())
+        })();
+        if let Err(error)=accepted{release_transfer_plan(&state,&id,false);return Err(error.into());}
+    }
     let result=download_locked(&state,&id,Some(on_progress)).await;
     if let Ok(package)=&result{crate::vault_queue::manual_download_completed(&app,package,&package.asset_id,&package.path);}
-    let install_reserved=state.plan.lock().map(|p|p.as_ref().and_then(|p|p.intent.as_ref()).is_some_and(|i|i.mode=="install")).unwrap_or(true);
-    if result.is_ok()&&!install_reserved{discard_plan(&state);}
+    release_transfer_plan(&state,&id,result.is_ok());
     result
 }
 async fn download_locked(state:&VaultState,id:&str,on_progress:Option<tauri::ipc::Channel<Progress>>)->Result<Package,String>{
@@ -657,15 +676,13 @@ pub async fn vault_install(state: tauri::State<'_, VaultState>,webview:tauri::We
     let _update_operation=crate::app_updates::operation()?;
     if state.active.swap(true, Ordering::SeqCst) { return Err("Дождитесь текущей операции Vault".into()); }
     let _busy=Busy(&state.active);
-    let (result,project_created)=tauri::async_runtime::spawn_blocking(move || {
-        let mut project_created=false;
-        let result=(||{
-            let info=package(&id)?;
-            install_and_register_project(&info,&project,project_name.as_deref(),engine_version.as_deref(),&mut |progress|{if let Some(channel)=&on_progress{let _=channel.send(progress);}},|paths|{project_created=true;crate::project_registry::register_created(paths)})
-        })();
-        (result,project_created)
-    }).await.map_err(|_| "Установка прервана")?;
-    if result.is_ok()||project_created{discard_plan(&state);}result
+    let package_id=id.clone();
+    let result=tauri::async_runtime::spawn_blocking(move || {
+        let info=package(&id)?;
+        install_and_register_project(&info,&project,project_name.as_deref(),engine_version.as_deref(),&mut |progress|{if let Some(channel)=&on_progress{let _=channel.send(progress);}},crate::project_registry::register_created)
+    }).await.map_err(|_| "Установка прервана");
+    release_transfer_plan(&state,&package_id,false);
+    result?
 }
 
 #[cfg(test)]
@@ -676,6 +693,21 @@ mod tests {
         let descriptor=br#"{"FileVersion":3,"EngineAssociation":"5.3"}"#;
         fs::write(source.join("Original.uproject"),descriptor).unwrap();
         Package{artifact_id:String::new(),selected_engine:String::new(),build_version:String::new(),source:String::new(),asset_id:"fixture".into(),id:"fixture".into(),title:"Fixture Project".into(),kind:"Project".into(),engines:vec![],bytes:descriptor.len() as u64,download_bytes:0,files:1,path:source.to_string_lossy().into(),hashes:BTreeMap::from([("Original.uproject".into(),digest(descriptor))])}
+    }
+    #[test]
+    fn queued_project_install_rechecks_the_pinned_package_and_registers_the_confirmed_destination(){
+        let fixture=crate::project_registry::tests::Fixture::new();let info=registry_package(&fixture.root);
+        let target=fixture.root.join("new-project");
+        let mut install=crate::vault_queue::QueuedInstall{package_id:"other-version".into(),kind:"Project".into(),project:target.to_string_lossy().into(),project_name:"Game".into(),engine_version:"5.8".into(),accept_version:false};
+        assert!(install_queued(&info,&install,&mut |_|{},|_|panic!("changed package")).is_err());assert!(!target.exists());
+        install.package_id=info.id.clone();install.kind="Asset".into();
+        assert!(install_queued(&info,&install,&mut |_|{},|_|panic!("changed kind")).is_err());assert!(!target.exists());
+        install.kind="Project".into();
+        assert_eq!(install_queued(&info,&install,&mut |_|{},|paths|fixture.register(paths)).unwrap(),1);
+        let descriptor=target.join("Game.uproject");
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&fs::read(&descriptor).unwrap()).unwrap()["EngineAssociation"],"5.8");
+        let before=fs::read(&descriptor).unwrap();
+        assert!(install_queued(&info,&install,&mut |_|{},|_|panic!("existing destination")).is_err());assert_eq!(fs::read(descriptor).unwrap(),before);
     }
     #[test]
     fn verified_created_project_registers_actual_renamed_descriptor_after_copy(){
@@ -1009,6 +1041,12 @@ pub(crate) async fn install_fab_locked(app:&tauri::AppHandle,epic:&crate::epic::
  Ok(())
 }
 
+fn release_transfer_plan(state:&VaultState,id:&str,awaiting_install:bool){
+ if let Ok(mut slot)=state.plan.lock(){
+  if slot.as_ref().is_some_and(|p|p.info.id==id&&!(awaiting_install&&p.intent.as_ref().is_some_and(|i|i.mode=="install"))){*slot=None;}
+ }
+ crate::vault_queue::wake();
+}
 pub(crate) fn discard_plan(state:&VaultState){if let Ok(mut plan)=state.plan.lock(){*plan=None;}crate::vault_queue::wake();}
 #[tauri::command]
 pub fn vault_discard(state:tauri::State<'_,VaultState>)->Result<(),String>{
@@ -1048,10 +1086,27 @@ pub(crate) async fn queue_download(app:&tauri::AppHandle,epic:&crate::epic::Epic
  // another full package's free space would prevent it from finishing; writes
  // retain the existing resumable disk-full/error path instead.
  if !resuming&&!Path::new(&plan.info.path).exists(){let required=plan.info.bytes.checked_add(plan.info.download_bytes).and_then(|n|n.checked_add(128*1024*1024)).ok_or("Материал слишком велик")?;if crate::engine::free(Path::new(&plan.info.path))?<required{return Err("Недостаточно свободного места.".into());}}
+ if request.install.as_ref().is_some_and(|i|i.package_id!=plan.info.id||i.kind!=plan.info.kind){return Err("Подготовьте установку заново".into());}
  let id=plan.info.id.clone();*state.plan.lock().map_err(|_|"Ошибка состояния загрузки")?=Some(plan);
- *state.progress_sink.lock().map_err(|_|"Ошибка состояния загрузки")?=Some(sink);
+ *state.progress_sink.lock().map_err(|_|"Ошибка состояния загрузки")?=Some(sink.clone());
  let result=download_locked(state,&id,None).await;
- discard_plan(state);result
+ discard_plan(state);
+ let package=result?;
+ if let Some(install)=request.install.clone(){
+  let info=package.clone();
+  tauri::async_runtime::spawn_blocking(move||{
+   install_queued(&info,&install,&mut |p|sink(p),crate::project_registry::register_created)
+  }).await.map_err(|_|"Установка прервана")??;
+ }
+ Ok(package)
+}
+
+fn install_queued(info:&Package,install:&crate::vault_queue::QueuedInstall,notify:&mut dyn FnMut(Progress),register:impl FnOnce(&[PathBuf])->Result<(),String>)->Result<usize,String>{
+ if install.package_id!=info.id||install.kind!=info.kind{return Err("Подготовьте установку заново".into());}
+ let name=(info.kind=="Project").then_some(install.project_name.as_str());
+ let version=(info.kind=="Project").then_some(install.engine_version.as_str());
+ if !install.accept_version&&!install_files(info,&install.project,name)?.2{return Err("Версия движка изменилась. Повторите подтверждение.".into());}
+ install_and_register_project(info,&install.project,name,version,notify,register)
 }
 
 #[cfg(test)]mod queue_tests{
@@ -1065,6 +1120,14 @@ pub(crate) async fn queue_download(app:&tauri::AppHandle,epic:&crate::epic::Epic
   let lease=queue_lease(&vault,&engine).unwrap();assert!(queue_lease(&vault,&engine).is_none());
   // A late close of a manual wizard must not erase a claimed queue download.
   let queued=Plan{info:info(),intent:None,files:BTreeMap::new()};let queued_id=queued.info.id.clone();*vault.plan.lock().unwrap()=Some(queued);assert!(discard_idle(&vault).is_err());assert_eq!(vault.plan.lock().unwrap().as_ref().unwrap().info.id,queued_id);drop(lease);assert!(!vault.active.load(Ordering::SeqCst));discard_idle(&vault).unwrap();assert!(queue_lease(&vault,&engine).is_some());
+ }
+ #[test]fn failed_manual_transfer_releases_the_waiting_queue_but_successful_install_intent_keeps_its_reservation(){
+  let vault=VaultState::default();let engine=crate::engine::EngineState::default();
+  let plan=Plan{info:info(),files:BTreeMap::new(),intent:Some(transfers::Intent{mode:"install".into(),project:"X:/Fixture/Game.uproject".into(),project_name:"Game".into(),engine_version:"5.7".into(),update_id:None})};
+  let id=plan.info.id.clone();*vault.plan.lock().unwrap()=Some(plan);
+  release_transfer_plan(&vault,"different-package",false);assert!(queue_lease(&vault,&engine).is_none());
+  release_transfer_plan(&vault,&id,true);assert!(queue_lease(&vault,&engine).is_none());
+  release_transfer_plan(&vault,&id,false);assert!(queue_lease(&vault,&engine).is_some());
  }
  #[test]fn queue_cannot_replace_an_existing_partial_plan_or_its_intent(){
   let info=info();let base=crate::storage::settings().join("VaultTasks");fs::create_dir_all(&base).unwrap();let json=base.join(format!("{}.json",info.id));let zlib=base.join(format!("{}.zlib",info.id));let metadata=b"existing project intent must remain";let data=b"existing private resumable plan";fs::write(&json,metadata).unwrap();fs::write(&zlib,data).unwrap();let mut recorded=None;

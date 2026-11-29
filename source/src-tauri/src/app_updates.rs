@@ -43,6 +43,9 @@ pub struct CheckResult { status: String, release: Option<Release>, checked_at: u
 #[derive(Clone, Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct Progress { phase: &'static str, received: u64, total: u64, percent: u8 }
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct CleanupResult { removed_bytes: u64, staged: bool, error: Option<String> }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 pub(crate) struct Payload { pub name: String, pub url: String, pub size: u64, pub sha256: String }
@@ -221,6 +224,91 @@ fn staged_directory(version: &str) -> Result<PathBuf, String> {
     Ok(directory)
 }
 fn empty(status: &str) -> CheckResult { CheckResult { status:status.into(),release:None,checked_at:0,cached:false } }
+
+// Only signed staging folders belong to the updater. A job without a successful
+// final result can still be needed by the helper or crash recovery.
+fn clean_download_folder(directory: &Path, manifest: &Manifest, executable: &Path, removed: &mut u64) -> Result<(), String> {
+    let job_path = directory.join("job.json");
+    let result_path = directory.join("result.json");
+    let has_job = job_path.try_exists().map_err(err)?;
+    if has_job {
+        let Some(job) = read_file(&job_path,32768).ok().and_then(|b| serde_json::from_slice::<crate::app_update_apply::Job>(&b).ok()) else { return Ok(()); };
+        if job.schema != 1 || directory.file_name().and_then(|name| name.to_str()) != Some(&job.id)
+            || fs::canonicalize(&job.original_exe).ok().as_deref() != Some(executable) { return Ok(()); }
+        let outcome = read_file(&result_path,32768).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        if !outcome.is_some_and(|value| value["ok"].as_bool()==Some(true)) { return Ok(()); }
+    }
+    let names = ["unreal-manager.exe", manifest.installed.name.as_str(), manifest.portable.name.as_str(),
+        "job.json", "ready.json", "healthy.json", "result.json", "manifest.sig", "manifest.json"];
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory).map_err(err)? {
+        let entry = entry.map_err(err)?;
+        let Some(index) = names.iter().position(|&name| entry.file_name()==name) else { return Ok(()); };
+        crate::vault::no_links(&entry.path())?;
+        if !entry.file_type().map_err(err)?.is_file() { return Ok(()); }
+        files.push((index, entry.path(), entry.metadata().map_err(err)?.len()));
+    }
+    if !has_job {
+        // A helper beside a missing job or outcome metadata beside a live
+        // payload is ambiguous. Once a previously cleaned job has no binaries
+        // left, its remaining tiny metadata can be retried independently.
+        let helper = files.iter().any(|f| f.0==0);
+        let payload = files.iter().any(|f| matches!(f.0,1|2));
+        let helper_metadata = files.iter().any(|f| matches!(f.0,4..=6));
+        if helper || (payload && helper_metadata) { return Ok(()); }
+    }
+    // Remove the large files first and keep the signed metadata until last so
+    // a locked file can be retried without losing the folder's identity.
+    files.sort_by_key(|file| file.0);
+    for (_, path, size) in files {
+        crate::vault::no_links(&path)?;
+        fs::remove_file(path).map_err(err)?;
+        *removed += size;
+    }
+    fs::remove_dir(directory).map_err(err)
+}
+
+fn clean_downloads(root: &Path, executable: &Path, removed: &mut u64) -> Result<(), String> {
+    let app_folder = executable.parent().ok_or("Не найден каталог программы.")?;
+    if app_folder.join(crate::app_update_apply::JOURNAL).try_exists().map_err(err)? {
+        return Err("Дождитесь завершения обновления программы.".into());
+    }
+    crate::vault::no_links(root)?;
+    if !root.try_exists().map_err(err)? { return Ok(()); }
+    for entry in fs::read_dir(root).map_err(err)? {
+        let entry = entry.map_err(err)?;
+        if !entry.file_type().map_err(err)?.is_dir() { continue; }
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|s| uuid::Uuid::parse_str(s).ok()) else { continue; };
+        if name != id.to_string().as_str() { continue; }
+        let directory = root.join(id.to_string());
+        let Ok(bytes) = read_file(&directory.join("manifest.json"),MAX_MANIFEST) else { continue; };
+        let Ok(signature) = read_file(&directory.join("manifest.sig"),256) else { continue; };
+        let Ok(manifest) = validate_signed_manifest(&bytes,&signature) else { continue; };
+        clean_download_folder(&directory,&manifest,executable,removed)?;
+    }
+    let marker = root.join("staged.json");
+    if let Some(stage) = read_file(&marker,4096).ok().and_then(|b| serde_json::from_slice::<Stage>(&b).ok()) {
+        if let Ok(id) = uuid::Uuid::parse_str(&stage.directory) {
+            if id.to_string()==stage.directory && !root.join(stage.directory).try_exists().map_err(err)? {
+                fs::remove_file(marker).map_err(err)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn app_update_clean_downloads(version: Option<String>) -> Result<CleanupResult, String> {
+    let _guard = CHECK.try_lock().map_err(|_| "Дождитесь завершения проверки или загрузки.")?;
+    if applying() { return Err("Дождитесь завершения обновления программы.".into()); }
+    if !mode()?.1 { return Err("Обновляйте сборку разработки из исходников.".into()); }
+    let executable = fs::canonicalize(std::env::current_exe().map_err(err)?).map_err(err)?;
+    let mut removed_bytes = 0;
+    let error = clean_downloads(&updates(),&executable,&mut removed_bytes).err();
+    let staged = version.is_some_and(|v| staged_directory(&v).is_ok());
+    Ok(CleanupResult { removed_bytes, staged, error })
+}
 #[tauri::command]
 pub async fn app_update_check(manual: bool) -> Result<CheckResult, String> {
     let _guard = CHECK.try_lock().map_err(|_| "Проверка или загрузка обновления уже выполняется.")?;
@@ -325,6 +413,63 @@ pub async fn app_update_apply(app: tauri::AppHandle, version: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cleanup_removes_staged_packages_and_completed_helpers_but_preserves_other_files() {
+        let root = std::env::temp_dir().join(format!("um-clean-downloads-{}",uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let app = root.join("unreal-manager.exe");
+        fs::write(&app,b"installed").unwrap();
+        let exe = app.canonicalize().unwrap();
+        let manifest = manifest();
+        for (label, clean) in [("staged",true),("completed",true),("pending",false),
+            ("failed",false),("other-app",false),("extra-file",false),("partial",false)] {
+            let id = uuid::Uuid::new_v4().to_string();
+            let dir = root.join(&id);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("manifest.json"),b"test metadata").unwrap();
+            fs::write(dir.join("manifest.sig"),b"test signature").unwrap();
+            let payload = if label=="staged" { &manifest.portable } else { &manifest.installed };
+            fs::write(dir.join(&payload.name),b"test package").unwrap();
+            if matches!(label,"completed"|"pending"|"failed"|"other-app") {
+                let original_exe = if label=="other-app" { dir.join("other.exe") } else { app.clone() };
+                let job = crate::app_update_apply::Job { schema:1,id,parent_pid:10,parent_created:1,original_exe,
+                    mode:"installed".into(),manifest:dir.join("manifest.json"),signature:dir.join("manifest.sig"),
+                    payload:dir.join(&payload.name) };
+                fs::write(dir.join("job.json"),serde_json::to_vec(&job).unwrap()).unwrap();
+                fs::write(dir.join("unreal-manager.exe"),b"temporary helper").unwrap();
+                if label!="pending" { fs::write(dir.join("result.json"),serde_json::to_vec(&serde_json::json!({"ok":label!="failed"})).unwrap()).unwrap(); }
+            }
+            if label=="extra-file" { fs::write(dir.join("player-notes.txt"),b"private").unwrap(); }
+            if label=="partial" { fs::write(dir.join("download.part"),b"unfinished").unwrap(); }
+            let mut removed = 0;
+            clean_download_folder(&dir,&manifest,&exe,&mut removed).unwrap();
+            assert_eq!(!dir.exists(),clean,"{label}");
+            assert_eq!(removed>0,clean,"{label}");
+            if !clean { assert!(dir.join(&payload.name).is_file()); }
+        }
+        assert_eq!(fs::read(app).unwrap(),b"installed");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn cleanup_ignores_unsigned_downloads_and_refuses_an_active_recovery_journal() {
+        let root = std::env::temp_dir().join(format!("um-clean-recovery-{}",uuid::Uuid::new_v4()));
+        let store = root.join("Updates");
+        let dir = store.join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = manifest();
+        let file = dir.join(&manifest.installed.name);
+        fs::write(&file,b"must survive").unwrap();
+        fs::write(dir.join("manifest.json"),serde_json::to_vec(&manifest).unwrap()).unwrap();
+        fs::write(dir.join("manifest.sig"),b"invalid").unwrap();
+        let app = root.join("unreal-manager.exe");
+        let mut removed = 0;
+        clean_downloads(&store,&app,&mut removed).unwrap();
+        assert_eq!(removed,0);
+        fs::write(root.join(crate::app_update_apply::JOURNAL),b"active").unwrap();
+        assert!(clean_downloads(&store,&app,&mut removed).is_err());
+        assert_eq!(fs::read(file).unwrap(),b"must survive");
+        fs::remove_dir_all(root).unwrap();
+    }
     fn manifest() -> Manifest {
         let version="0.2.0-beta.8";
         let payload=|suffix:&str| { let name=format!("UnrealManager-{version}-Windows-x64-{suffix}"); Payload{name:name.clone(),url:asset_url(version,&name),size:123,sha256:"a".repeat(64)} };

@@ -1,5 +1,19 @@
 # Change notes
 
+## 0.9.17
+
+- Queue another Fab download or update from Updates, Library or Plugins while a
+  transfer is running. Each item shows its own status in the queue.
+- Dismiss a downloaded version with **×** in Updates. Its files stay in Vault
+  and the next available version will appear in the list.
+- Queue engine installs and updates while another engine is downloading. Reopen
+  a job to inspect its progress or stop a waiting download.
+- Recognize Epic's `Live-Windows` catalogue label when refreshing the engine
+  list. UE 4.0–4.27 and 5.0–5.8 hotfixes stay in **Stable releases**, and UE
+  5.9 Preview 2 stays in **Preview versions**.
+- Use **Settings → App updates → Clear downloaded packages** to reclaim space.
+  The app reports the amount freed. A pending update can be downloaded again.
+
 ## 0.9.16
 
 - Restore Windows Launcher hotfixes from the released UE 4.0–4.27 and

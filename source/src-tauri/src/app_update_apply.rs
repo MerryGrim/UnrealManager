@@ -8,7 +8,7 @@ pub(crate) const FILES: [&str; 5] = ["unreal-manager.exe", "README.txt", "LICENS
 const MAX_COMPRESSED: u64 = 64 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 96 * 1024 * 1024;
 const MAX_FILE: usize = 64 * 1024 * 1024;
-const JOURNAL: &str = ".um-app-update.json";
+pub(crate) const JOURNAL: &str = ".um-app-update.json";
 static UI_ACKNOWLEDGED:AtomicBool=AtomicBool::new(false);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

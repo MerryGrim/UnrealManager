@@ -49,6 +49,7 @@ type Preview = {
     conflicts: string[];
 };
 type Progress = EngineProgress & {networkBytes:number;bytesPerSecond?:number};
+type EngineJob = { preview: Preview; choice: Release; isUpdate: boolean; isModify: boolean; resuming: boolean; progress: Progress };
 const size = (n: number) => `${(n / 1073741824).toLocaleString(getLocale(), { maximumFractionDigits: 1 })} ГБ`;
 export function engineReleaseChannel(release: { appName: string; build: string; channel?: 'stable' | 'preview' | 'unknown' }): 'stable' | 'preview' | 'unknown' {
     // Older catalogues can omit channel evidence. Keep their explicit build
@@ -65,8 +66,9 @@ export function isPreviewRelease(release: { appName: string; build: string; chan
     return engineReleaseChannel(release) === 'preview';
 }
 const compareVersions = (a: string, b: string) => b.localeCompare(a, 'en', { numeric: true });
-export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
+export function EnginesView({ engines, onRefresh, onProgress, onQueueChange, active = true }: {
     active?: boolean;
+    onQueueChange?: (waiting: EngineTransfer[]) => void;
     engines: EngineInstall[];
     onRefresh: () => Promise<void>;
     onProgress: (progress: EngineTransfer | null) => void;
@@ -78,14 +80,39 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
         build: string;
     }[]>([]);
     const [releases, setReleases] = useState<Release[]>([]), [checking, setChecking] = useState(false), [error, setError] = useState(''), [tab, setTab] = useState<'installed' | 'available'>('installed');
-    const [choice, setChoice] = useState<Release | null>(null), [path, setPath] = useState(''), [preview, setPreview] = useState<Preview | null>(null), [busy, setBusy] = useState(false), [progress, setProgress] = useState<Progress | null>(null), [result, setResult] = useState(''), [open, setOpen] = useState(false), [activeApp, setActiveApp] = useState('');
+    const [choice, setChoice] = useState<Release | null>(null), [path, setPath] = useState(''), [preview, setPreview] = useState<Preview | null>(null), [preparing, setBusy] = useState(false), [progress, setProgress] = useState<Progress | null>(null), [result, setResult] = useState(''), [open, setOpen] = useState(false);
     const lock = useRef(false), visible = useRef(false);
     const selectedComponents = useRef<string[] | undefined>(undefined);
     const [isUpdate, setIsUpdate] = useState(false);
     const [isModify, setIsModify] = useState(false);
     const [resuming,setResuming]=useState(false);
     const [recovering,setRecovering]=useState<string|null>(null);
-    const check = async (refreshLocal = true) => { setChecking(true); setError(''); try {
+    const jobs = useRef(new Map<string, EngineJob>());
+    const focused = useRef<string | null>(null);
+    const [, setJobsRevision] = useState(0);
+    const [taskRevision, setTaskRevision] = useState(0);
+    const [backgroundNotices, setBackgroundNotices] = useState<Record<string, string>>({});
+    const busy = preparing || (focused.current !== null && jobs.current.has(focused.current));
+    const transfer = (job: EngineJob): EngineTransfer => ({
+        ...job.progress, bytesPerSecond:job.progress.bytesPerSecond || 0, path:job.preview.path, taskId: job.preview.id, title: `Unreal Engine ${job.preview.build.split('-')[0]}`
+    });
+    const publishJobs = () => {
+        setJobsRevision(n => n + 1);
+        const ordered = [...jobs.current.values()];
+        const current = ordered.find(j => !['В очереди', 'Сохраняем задачу установки'].includes(j.progress.phase)) || ordered[0];
+        onProgress(current ? transfer(current) : null);
+        onQueueChange?.(ordered.filter(j => j !== current).map(transfer));
+    };
+    const openJob = (job: EngineJob) => {
+        if (lock.current) return;
+        if (visible.current && !focused.current && preview) void invoke('engine_discard', {id:preview.id});
+        focused.current = job.preview.id;
+        setChoice(job.choice); setPath(job.preview.path); setPreview(job.preview);
+        setIsUpdate(job.isUpdate); setIsModify(job.isModify); setResuming(job.resuming);
+        setProgress(job.progress); setResult(''); setError(''); setRecovering(null);
+        visible.current = true; setOpen(true);
+    };
+    const check = async (refreshLocal = true, background = false) => { setChecking(true); if (!background) setError(''); try {
         if (refreshLocal) await onRefresh();
         setPending(await invoke<{
             path: string;
@@ -94,7 +121,7 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
         setReleases(await invoke<Release[]>('engine_catalog', { cachedOnly: false }));
     }
     catch (e) {
-        setError(String(e));
+        if (!background) setError(String(e));
     }
     finally {
         setChecking(false);
@@ -106,11 +133,12 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
     }
     catch { } if (!cancelled)
         await check(false); })(); return () => { cancelled = true; }; }, []);
-    const close = () => { visible.current = false; setOpen(false); if (!lock.current)
-        void invoke('engine_discard'); };
+    const close = () => { visible.current = false; setOpen(false); if (!lock.current && !focused.current && preview)
+        void invoke('engine_discard', {id:preview.id}); };
     const select = (release: Release, destination?: string, modify = false, verify = false) => {
         if (lock.current)
             return;
+        focused.current = null;
         setResuming(false);
         setRecovering(null);
         selectedComponents.current = undefined;
@@ -141,7 +169,7 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
                 setPreview(prepared);
                 setPath(prepared.path);
             } else
-                await invoke('engine_discard');
+                await invoke('engine_discard', {id:prepared.id});
             setProgress(null);
         }
         catch (e) {
@@ -154,20 +182,34 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
             lock.current = false;
         }
     };
-    const install = async () => { if (!preview || lock.current)
-        return; lock.current = true; setBusy(true); setError(''); setProgress({phase:'Сохраняем задачу установки',done:0,total:0,percent:0,networkBytes:0}); setActiveApp(preview.appName); let sampleTime=performance.now(), sampleBytes=0, sampleProcessed=0, samplePhase='', processingSpeed=0, speed=0; const channel = new Channel<Progress>(); channel.onmessage = p => {
+    const install = async () => {
+        if (!preview || !choice || lock.current || jobs.current.has(preview.id)) return;
+        const job: EngineJob = {preview, choice, isUpdate, isModify, resuming, progress:{
+            phase:'Сохраняем задачу установки', done:0, total:0, percent:0, networkBytes:0
+        }};
+        focused.current = preview.id;
+        jobs.current.set(preview.id, job);
+        setError(''); setProgress(job.progress); publishJobs();
+        let sampleTime=performance.now(), sampleBytes=0, sampleProcessed=0, samplePhase='', processingSpeed=0, speed=0; const channel = new Channel<Progress>(); channel.onmessage = p => {
         const now=performance.now();
         if(p.phase!==samplePhase){sampleTime=now;sampleBytes=p.networkBytes;sampleProcessed=p.processedBytes||0;samplePhase=p.phase;speed=0;processingSpeed=0;}
         if(now-sampleTime>=500){speed=Math.max(0,p.networkBytes-sampleBytes)*1000/(now-sampleTime);processingSpeed=Math.max(0,(p.processedBytes||0)-sampleProcessed)*1000/(now-sampleTime);sampleTime=now;sampleBytes=p.networkBytes;sampleProcessed=p.processedBytes||0;}
         if(p.phase!=='Скачиваем движок'||p.paused)speed=0;if(p.paused)processingSpeed=0;
-        const current={...p,bytesPerSecond:speed,processingBytesPerSecond:processingSpeed};setProgress(current);
-        onProgress({...current,taskId:preview.id,title:`Unreal Engine ${preview.build.split('-')[0]}`});
+        const current={...p,bytesPerSecond:speed,processingBytesPerSecond:processingSpeed};job.progress = current;
+        if (focused.current === preview.id) setProgress(current);
+        publishJobs();
     }; try {
-        setResult(await invoke<string>('engine_install', { id: preview.id, onProgress: channel }));
+        const message = await invoke<string>('engine_install', { id: preview.id, onProgress: channel });
+        if (focused.current === preview.id) setResult(message);
+        else setBackgroundNotices(old => ({ ...old, [preview.path]: message }));
         await onRefresh();
-        await check(false);
+        await check(false, true);
     }
     catch (e) {
+        if (focused.current !== preview.id) {
+            setBackgroundNotices(old => ({...old, [preview.path]: String(e)}));
+            return;
+        }
         setError(String(e));
         // Permission failures occur before heavy work. Clear a finished wait,
         // without canceling or discarding the native saved task.
@@ -178,17 +220,17 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
         });
     }
     finally {
-        setBusy(false);
-        lock.current = false;
-        onProgress(null);
+        jobs.current.delete(preview.id);
+        setTaskRevision(n => n + 1);
+        publishJobs();
     } };
-    const resume=async(id:string,legacyPath?:string)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');setRecovering(null);setProgress(null);try{
+    const resume=async(id:string,legacyPath?:string)=>{if(lock.current || jobs.current.has(id))return;focused.current=null;lock.current=true;setBusy(true);setError('');setRecovering(null);setProgress(null);try{
         const info=await invoke<Preview>(legacyPath?'engine_resume_legacy_prepare':'engine_resume_prepare',legacyPath?{path:legacyPath}:{id});
         selectedComponents.current=undefined;setChoice({appName:info.appName,build:info.build,version:info.appName.replace('UE_',''),installed:[]});setPath(info.path);setIsUpdate(info.update);setIsModify(false);setResuming(true);setPreview(info);setProgress(null);setResult('');visible.current=true;setOpen(true);
     }catch(e){setError(String(e));}finally{setBusy(false);lock.current=false;}};
     const recover=async(destination:string)=>{
-        if(lock.current)return;
-        lock.current=true;setBusy(true);setError('');setResult('');setRecovering(destination);
+        if(lock.current || jobs.current.size)return;
+        focused.current=null;lock.current=true;setBusy(true);setError('');setResult('');setRecovering(destination);
         setChoice(null);setOpen(false);visible.current=false;
         const initial:Progress={phase:'Восстанавливаем исходные файлы',done:0,total:0,percent:0,networkBytes:0,canPause:false};
         setProgress(initial);onProgress({...initial,title:tr('Восстанавливаем исходные файлы'),bytesPerSecond:0});
@@ -198,7 +240,12 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
         catch(error){setError(String(error));}
         finally{setBusy(false);lock.current=false;onProgress(null);}
     };
-    useEffect(()=>{const handler=(event:Event)=>{void resume((event as CustomEvent<string>).detail);};window.addEventListener('um-resume-engine',handler);return()=>window.removeEventListener('um-resume-engine',handler);},[]);
+    const showTask = useRef((id: string) => {});
+    showTask.current = id => {
+        const job = jobs.current.get(id);
+        if (job) openJob(job); else void resume(id);
+    };
+    useEffect(()=>{const handler=(event:Event)=>showTask.current((event as CustomEvent<string>).detail);window.addEventListener('um-resume-engine',handler);return()=>window.removeEventListener('um-resume-engine',handler);},[]);
     const browse = async () => { try {
         const folder = await invoke<string | null>('choose_project_location', { folder: true });
         if (folder && choice) {
@@ -244,11 +291,12 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
         setError('');
     };
     const local = engines.map(e => ({ e, release: releases.find(r => r.installed.some(i => i.path.toLowerCase() === e.path.toLowerCase())) }));
-    return <div className="content engine-content"><div className="toolbar"><div className="tabs"><button className={tab === 'installed' ? 'selected' : ''} onClick={() => setTab('installed')}>{tr("Установленные")}</button><button className={tab === 'available' ? 'selected' : ''} onClick={() => setTab('available')}>{tr("Доступные")}</button></div><PageActions><button disabled={checking || busy} onClick={() => void addExisting()}><FolderOpen size={17}/>{tr("Добавить установленный")}</button><button disabled={checking || busy} onClick={() => void check()}><RefreshCw size={17} className={checking ? 'spin' : ''}/>{tr(checking ? 'Проверяем…' : 'Проверить обновления')}</button><button className="primary" onClick={() => setTab('available')}><Download size={17}/>{tr("Установить движок")}</button></PageActions></div>
- {!busy&&<EngineResumeTasks busy={busy} legacy={pending} onResume={(id,path)=>void resume(id,path)} refreshKey={result} onRecover={destination=>void recover(destination)}/>}
+    return <div className="content engine-content"><div className="toolbar"><div className="tabs"><button className={tab === 'installed' ? 'selected' : ''} onClick={() => setTab('installed')}>{tr("Установленные")}</button><button className={tab === 'available' ? 'selected' : ''} onClick={() => setTab('available')}>{tr("Доступные")}</button></div><PageActions><button disabled={checking || preparing} onClick={() => void addExisting()}><FolderOpen size={17}/>{tr("Добавить установленный")}</button><button disabled={checking || preparing} onClick={() => void check()}><RefreshCw size={17} className={checking ? 'spin' : ''}/>{tr(checking ? 'Проверяем…' : 'Проверить обновления')}</button><button className="primary" onClick={() => setTab('available')}><Download size={17}/>{tr("Установить движок")}</button></PageActions></div>
+ {!preparing&&<EngineResumeTasks busy={preparing} blockedPaths={[...jobs.current.values()].map(j=>j.preview.path)} destructiveBusy={jobs.current.size>0} legacy={pending} onResume={(id,path)=>void resume(id,path)} refreshKey={taskRevision + result} onRecover={destination=>void recover(destination)}/>}
  {recovering&&<EngineRecoveryProgress path={recovering} progress={progress} busy={busy} result={result} error={error} onClose={()=>{setRecovering(null);setProgress(null);setResult('');setError('');}}/>}
- {tr(error && !open && !recovering && <EnginePermissionError error={error}/>)}{tr(busy && !open && !recovering && <button className="engine-operation" onClick={() => { visible.current = true; setOpen(true); }}><RefreshCw className={progress?.paused?"":"spin"} size={17}/>{tr(progress?.paused?"На паузе":formatEnginePhase(progress?.phase || 'Операция с движком'))}{progress && engineProgressPercent(progress)!==undefined ? ` · ${enginePercentText(progress)}` : ''}</button>)}
- {tr(tab === 'installed' ? <div className="grid" onContextMenu={event => event.preventDefault()}>{tr(local.map(({ e, release }) => { const installed = release?.installed.find(i => i.path.toLowerCase() === e.path.toLowerCase()); return <div className="card engine" key={e.path} tabIndex={0} aria-label={tr(`Unreal Engine ${installed?.version || e.version}`)}><div className="ue-logo">{tr("UE")}</div><div><span className="eyebrow">{tr("UNREAL ENGINE")}</span><div className="engine-version-heading"><h3>{tr(installed?.version || e.version)}</h3>{tr(installed?.updateAvailable && <span className="engine-update-badge">{tr("Доступна ")}{tr(release?.build.split('-')[0])}</span>)}</div><p>{e.path}</p><small>{tr("Установлена")}</small></div><div className="card-actions"><button disabled={busy} className="primary" onClick={() => void launch(e.path)}><Rocket size={16}/>{tr("Запустить")}</button><button className="engine-icon-action" title={tr("Проверить файлы")} aria-label={tr("Проверить файлы")} disabled={busy} onClick={() => { if (release) select(release, e.path, false, true); else setError(tr("Войдите в Epic и проверьте список доступных движков.")); }}><RefreshCw size={19}/></button><button className="engine-icon-action" title={tr("Изменить")} aria-label={tr("Изменить")} disabled={busy} onClick={() => { if (release) select(release, e.path, true); else setError(tr("Войдите в Epic и проверьте список доступных движков.")); }}><SlidersHorizontal size={19}/></button><button disabled={busy} className="danger-text engine-icon-action" title={tr("Удалить навсегда")} aria-label={tr("Удалить навсегда")} onClick={() => setDeletion(e.path)}><Trash2 size={19}/></button>{tr(release && installed?.updateAvailable && <button disabled={busy} onClick={() => select(release, e.path)}><Download size={17}/>{tr("Обновить")}</button>)}</div>{tr(activeApp === release?.appName && progress && busy && <div className="engine-tile-progress"><progress aria-label={tr("Прогресс загрузки")} aria-valuetext={enginePercentText(progress)} max={100} value={engineProgressPercent(progress)}/><span>{tr(progress.paused?"На паузе":formatEnginePhase(progress.phase))}{engineProgressPercent(progress)!==undefined ? ` · ${enginePercentText(progress)}` : ''}</span></div>)}</div>; }))}</div> : <div className="engine-catalogue"><div className="tabs engine-channel-tabs" role="group" aria-label={tr("Канал выпусков движка")}><button className={channel === 'stable' ? 'selected' : ''} aria-pressed={channel === 'stable'} onClick={() => setChannel('stable')}>{tr("Основные релизы")}</button><button className={channel === 'preview' ? 'selected' : ''} aria-pressed={channel === 'preview'} onClick={() => setChannel('preview')}>{tr("Превью-версии")}</button><button className={channel === 'unknown' ? 'selected' : ''} aria-pressed={channel === 'unknown'} onClick={() => setChannel('unknown')}>{tr("Канал не подтверждён")}</button></div><div className="fab-grid engine-available-grid">{tr(visibleReleases.map(r => <EngineTile key={r.appName} version={r.build.split('-')[0]} unverified={engineReleaseChannel(r) === 'unknown'} installed={r.installed.length > 0} busy={busy} active={active && tab === 'available'} onInstall={() => select(r)}/>))}</div>{!visibleReleases.length && !!releases.length && <p className="empty">{tr(channel === 'preview' ? 'Превью-версии сейчас недоступны.' : channel === 'stable' ? 'Основные релизы сейчас недоступны.' : 'Выпусков с неподтверждённым каналом сейчас нет.')}</p>}</div>)}
+ {tr(error && !open && !recovering && <EnginePermissionError error={error}/>)}{[...jobs.current.values()].map(job => <button key={job.preview.id} className="engine-operation" disabled={preparing} onClick={() => openJob(job)}><RefreshCw size={17}/>{`Unreal Engine ${job.preview.build.split('-')[0]}`} · {tr(job.progress.paused ? 'На паузе' : formatEnginePhase(job.progress.phase))}</button>)}
+ {Object.entries(backgroundNotices).map(([destination, message]) => <div role="status" key={destination}><b>{destination}</b> · {tr(message)} <button aria-label={tr("Закрыть")} onClick={() => setBackgroundNotices(old => {const next = {...old}; delete next[destination]; return next;})}><X size={16}/></button></div>)}
+ {tr(tab === 'installed' ? <div className="grid" onContextMenu={event => event.preventDefault()}>{tr(local.map(({ e, release }) => { const installed = release?.installed.find(i => i.path.toLowerCase() === e.path.toLowerCase()); const job = [...jobs.current.values()].find(j => j.preview.path.replaceAll('\\', '/').toLowerCase() === e.path.replaceAll('\\','/').toLowerCase()); const rowBusy = preparing || !!job; const rowProgress = job?.progress; return <div className="card engine" key={e.path} tabIndex={0} aria-label={tr(`Unreal Engine ${installed?.version || e.version}`)}><div className="ue-logo">{tr("UE")}</div><div><span className="eyebrow">{tr("UNREAL ENGINE")}</span><div className="engine-version-heading"><h3>{tr(installed?.version || e.version)}</h3>{tr(installed?.updateAvailable && <span className="engine-update-badge">{tr("Доступна ")}{tr(release?.build.split('-')[0])}</span>)}</div><p>{e.path}</p><small>{tr("Установлена")}</small></div><div className="card-actions"><button disabled={rowBusy} className="primary" onClick={() => void launch(e.path)}><Rocket size={16}/>{tr("Запустить")}</button><button className="engine-icon-action" title={tr("Проверить файлы")} aria-label={tr("Проверить файлы")} disabled={rowBusy} onClick={() => { if (release) select(release, e.path, false, true); else setError(tr("Войдите в Epic и проверьте список доступных движков.")); }}><RefreshCw size={19}/></button><button className="engine-icon-action" title={tr("Изменить")} aria-label={tr("Изменить")} disabled={rowBusy} onClick={() => { if (release) select(release, e.path, true); else setError(tr("Войдите в Epic и проверьте список доступных движков.")); }}><SlidersHorizontal size={19}/></button><button disabled={preparing || jobs.current.size > 0} className="danger-text engine-icon-action" title={tr("Удалить навсегда")} aria-label={tr("Удалить навсегда")} onClick={() => setDeletion(e.path)}><Trash2 size={19}/></button>{tr(release && installed?.updateAvailable && <button disabled={rowBusy} onClick={() => select(release, e.path)}><Download size={17}/>{tr("Обновить")}</button>)}</div>{tr(rowProgress && <div className="engine-tile-progress"><progress aria-label={tr("Прогресс загрузки")} aria-valuetext={enginePercentText(rowProgress)} max={100} value={engineProgressPercent(rowProgress)}/><span>{tr(rowProgress.paused?"На паузе":formatEnginePhase(rowProgress.phase))}{engineProgressPercent(rowProgress)!==undefined ? ` · ${enginePercentText(rowProgress)}` : ''}</span></div>)}</div>; }))}</div> : <div className="engine-catalogue"><div className="tabs engine-channel-tabs" role="group" aria-label={tr("Канал выпусков движка")}><button className={channel === 'stable' ? 'selected' : ''} aria-pressed={channel === 'stable'} onClick={() => setChannel('stable')}>{tr("Основные релизы")}</button><button className={channel === 'preview' ? 'selected' : ''} aria-pressed={channel === 'preview'} onClick={() => setChannel('preview')}>{tr("Превью-версии")}</button><button className={channel === 'unknown' ? 'selected' : ''} aria-pressed={channel === 'unknown'} onClick={() => setChannel('unknown')}>{tr("Канал не подтверждён")}</button></div><div className="fab-grid engine-available-grid">{tr(visibleReleases.map(r => <EngineTile key={r.appName} version={r.build.split('-')[0]} unverified={engineReleaseChannel(r) === 'unknown'} installed={r.installed.length > 0} busy={preparing || [...jobs.current.values()].some(j=>j.choice.appName === r.appName)} active={active && tab === 'available'} onInstall={() => select(r)}/>))}</div>{!visibleReleases.length && !!releases.length && <p className="empty">{tr(channel === 'preview' ? 'Превью-версии сейчас недоступны.' : channel === 'stable' ? 'Основные релизы сейчас недоступны.' : 'Выпусков с неподтверждённым каналом сейчас нет.')}</p>}</div>)}
  {tr(deletion && <EngineDelete path={deletion} onClose={() => setDeletion(null)} onDeleted={async () => { await onRefresh(); setPending(await invoke<{
         path: string;
         build: string;
@@ -267,7 +315,7 @@ export function EnginesView({ engines, onRefresh, onProgress, active = true }: {
    {tr(!resuming && preview.requiredBytes > preview.freeBytes && <p role="alert" className="error-text">{tr("Недостаточно места. Требуется до ")}{tr(size(preview.requiredBytes))}{tr(".")}</p>)}
    {tr(!busy && <div className="wizard-footer">{tr(canReturnToLocation && <button onClick={backToLocation}><ArrowLeft size={17}/>{tr("Назад")}</button>)}<button className="primary" disabled={!!preview.conflicts.length || !resuming && preview.requiredBytes > preview.freeBytes} onClick={() => void install()}><Download size={17}/>{tr(resuming?'Продолжить установку':isModify ? 'Применить' : preview.verify && !isUpdate ? 'Проверить и доустановить' : isUpdate ? 'Обновить' : 'Скачать и установить')}</button></div>)}
   </>)}
-  {tr(progress && <div className="engine-operation" role="status"><span><RefreshCw className={busy && !progress.paused ? 'spin' : ''} size={17}/>{tr(progress.paused?'На паузе':formatEnginePhase(progress.phase))}{engineProgressPercent(progress)!==undefined ? ` · ${enginePercentText(progress)}` : ''}</span><progress aria-label={tr("Прогресс загрузки")} aria-valuetext={enginePercentText(progress)} max={100} value={engineProgressPercent(progress)}/><div className="engine-progress-metrics">{progress.phase === 'Скачиваем движок' && <span>{tr("Скорость сети")}: {transferSize(progress.bytesPerSecond || 0)}{tr("/с")} · {tr("Получено по сети")}: {transferSize(progress.networkBytes)}</span>}{engineProgressMetrics(progress).map(row=><span key={row.label} className={row.currentFile?"engine-current-file":row.fileWork?"engine-file-work":undefined} title={row.currentFile?row.value:row.fileWork?progress.currentFile||undefined:undefined}>{tr(row.label)}{row.value?`: ${row.value}`:""}{row.fileProgress&&<progress className="engine-file-meter" aria-label={tr("Прогресс текущего файла")} aria-valuetext={row.fileProgress.text} max={100} value={row.fileProgress.value}/>}</span>)}</div><div className="engine-operation-actions"><EnginePauseButton paused={progress.paused} canPause={busy&&progress.canPause}/>{busy && preview && progress.canStop && <EngineStopButton key={preview.id} id={preview.id}/>}</div></div>)}
+  {tr(progress && <div className="engine-operation" role="status"><span><RefreshCw className={busy && !progress.paused ? 'spin' : ''} size={17}/>{tr(progress.paused?'На паузе':formatEnginePhase(progress.phase))}{engineProgressPercent(progress)!==undefined ? ` · ${enginePercentText(progress)}` : ''}</span><progress aria-label={tr("Прогресс загрузки")} aria-valuetext={enginePercentText(progress)} max={100} value={engineProgressPercent(progress)}/><div className="engine-progress-metrics">{progress.phase === 'Скачиваем движок' && <span>{tr("Скорость сети")}: {transferSize(progress.bytesPerSecond || 0)}{tr("/с")} · {tr("Получено по сети")}: {transferSize(progress.networkBytes)}</span>}{engineProgressMetrics(progress).map(row=><span key={row.label} className={row.currentFile?"engine-current-file":row.fileWork?"engine-file-work":undefined} title={row.currentFile?row.value:row.fileWork?progress.currentFile||undefined:undefined}>{tr(row.label)}{row.value?`: ${row.value}`:""}{row.fileProgress&&<progress className="engine-file-meter" aria-label={tr("Прогресс текущего файла")} aria-valuetext={row.fileProgress.text} max={100} value={row.fileProgress.value}/>}</span>)}</div><div className="engine-operation-actions"><EnginePauseButton key={preview?.id} id={preview?.id} paused={progress.paused} canPause={busy&&progress.canPause}/>{busy && preview && progress.canStop && <EngineStopButton key={preview.id} id={preview.id}/>}</div></div>)}
   {tr(result && <><p role="status" style={{whiteSpace:'pre-line'}}>{result.split('\n').map(line=>tr(line)).join('\n')}</p><button className="primary" onClick={close}>{tr("Готово")}</button></>)}{tr(error && <EnginePermissionError error={error}/>)}
  </section></div>, document.querySelector('.workspace-main') || document.body))}
 

@@ -40,6 +40,12 @@ export async function invoke(command,args={}) {
    return new Promise(resolve=>{window.completeDownload=()=>resolve({...f.result.release,staged:true});});
  }
  if(command==='app_update_apply'){if(f.applyError)throw Error(f.applyError);window.appliedVersion=args.version;return;}
+ if(command==='app_update_clean_downloads'){
+   if(f.cleanError)throw Error(f.cleanError);
+   const result=f.cleanup||{removedBytes:9000000,staged:false,error:null};
+   if(f.result?.release)f.result.release={...f.result.release,staged:result.staged};
+   return result;
+ }
  throw Error('Unexpected updater UI command: '+command);
 }`;
 // A single full-App case covers the navigation boundary; updater state and
@@ -193,6 +199,7 @@ async function main() {
         await page.getByRole('heading', { name: copy('Обновления Unreal Manager'), exact: true }).waitFor();
         assert.equal(await page.locator('#app-update-channel option[value=stable]').textContent(), copy('Стабильные версии'));
         assert.equal(await page.getByRole('button', { name: copy('Скачать обновление'), exact: true }).count(), 1);
+        assert.equal(await page.getByRole('button', { name: copy('Очистить скачанные пакеты'), exact: true }).count(), 1);
         assert.equal(await page.locator('#app-updates-enabled').isChecked(), true);
         check('Localized updater controls', { locale });
       }
@@ -213,6 +220,7 @@ async function main() {
       const { page, context } = await fixturePage();
       await page.getByRole('button', { name: 'Download update', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.app-update-progress progress')?.value === 50);
+      assert.equal(await page.getByRole('button', { name: 'Clear downloaded packages' }).isDisabled(), true);
       assert.equal(await page.locator('#app-update-channel').isDisabled(), true);
       await page.evaluate(() => window.downloadProgress.onmessage({ phase: 'verifying', received: 8000000, total: 8000000, percent: 100 }));
       await page.getByRole('progressbar', { name: 'Verifying update package…' }).waitFor();
@@ -232,9 +240,48 @@ async function main() {
       await dialog.getByRole('button', { name: 'Install and restart', exact: true }).click();
       await page.waitForFunction(() => window.appliedVersion === '0.2.0-beta.99');
       assert.equal(await dialog.getByRole('button', { name: 'Install and restart', exact: true }).isDisabled(), true);
+      assert.equal(await page.locator('.app-update-settings').getByRole('button', { name: 'Clear downloaded packages' }).isDisabled(), true);
+      assert.equal(await page.evaluate(() => window.nativeCalls.some(call => call.command === 'app_update_clean_downloads')), false);
       const downloadCalls = await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_download').map(call => Object.keys(call.args).sort()));
       assert.deepEqual(downloadCalls, [['onProgress', 'version']]);
       check('Download progress, staged verification and explicit apply confirmation');
+      await context.close();
+    }
+    {
+      const { page, context } = await fixturePage({ result: { status: 'available', release: { ...release, staged: true }, checkedAt, cached: true } });
+      const clear = page.getByRole('button', { name: 'Clear downloaded packages' });
+      await page.evaluate(() => { window.fixture.cleanError = 'Synthetic update in progress'; });
+      await clear.click();
+      await page.getByRole('alert').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Install and restart', exact: true }).isEnabled(), true);
+      await page.evaluate(() => {
+        window.fixture.cleanError = '';
+        window.fixture.cleanup = { removedBytes: 4000000, staged: true, error: 'Synthetic locked package' };
+      });
+      await clear.click();
+      await page.getByText(/Space freed.*4 MB/).waitFor();
+      assert.match(await page.getByRole('alert').textContent(), /Synthetic locked package/);
+      assert.equal(await page.getByRole('button', { name: 'Install and restart', exact: true }).isEnabled(), true);
+      await page.evaluate(() => { window.fixture.cleanError = ''; });
+      await page.evaluate(() => { delete window.fixture.cleanup; });
+      await clear.click();
+      await page.getByText(/Space freed.*9 MB/).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Install and restart', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Download update', exact: true }).isEnabled(), true);
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check').length), 1);
+      check('Staged package can be discarded and downloaded again offline; failed cleanup keeps installation available');
+      await context.close();
+    }
+    {
+      const { page, context } = await fixturePage({ result: { status: 'current', release: null, checkedAt, cached: true } });
+      const clear = page.getByRole('button', { name: 'Clear downloaded packages' });
+      await clear.click();
+      await page.getByText(/Space freed.*9 MB/).waitFor();
+      await page.evaluate(() => { window.fixture.cleanup = { removedBytes: 0, staged: false, error: null }; });
+      await clear.click();
+      await page.getByText('There are no packages to clear.', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_clean_downloads').every(call => call.args.version === null)), true);
+      check('Previous packages can be cleared after installation with no available update, and repeated cleanup is harmless');
       await context.close();
     }
     {

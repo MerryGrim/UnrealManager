@@ -77,6 +77,7 @@ fn unregister(root:&Path,brokers:&mut[(PathBuf,crate::elevation::RegistrationBro
 pub async fn engine_delete(path:String,expected_version:String,state:tauri::State<'_,EngineState>,vault:tauri::State<'_,crate::vault::VaultState>,webview:tauri::Webview,on_progress:Option<tauri::ipc::JavaScriptChannelId>)->Result<String,String>{
     let on_progress=on_progress.map(|id|id.channel_on::<_,install::Progress>(webview));
     let _update_operation=crate::app_updates::operation()?;
+    state.queue.check_path(&path)?;
     if state.active.swap(true,Ordering::SeqCst){return Err("Дождитесь текущей операции с движком.".into());}
     let _busy=install::Busy(&state.active);
     if vault.active.swap(true,Ordering::SeqCst){return Err("Дождитесь текущей операции с хранилищем".into());}let _vault=install::Busy(&vault.active);

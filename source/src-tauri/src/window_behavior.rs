@@ -16,6 +16,7 @@ pub fn close_behavior_set(behavior:String)->Result<(),String> {
     crate::engine::install::atomic(&crate::storage::settings().join("window.json"),&serde_json::to_vec(&behavior).map_err(|e|e.to_string())?)?;
     *saved=behavior;Ok(())
 }
+pub(crate) fn exiting() -> bool { EXITING.load(Ordering::SeqCst) }
 fn active(app:&tauri::AppHandle)->bool {
     let vault=app.state::<crate::vault::VaultState>();
     vault.active.load(Ordering::SeqCst)||vault.updating.load(Ordering::SeqCst)||app.state::<crate::engine::EngineState>().active.load(Ordering::SeqCst)

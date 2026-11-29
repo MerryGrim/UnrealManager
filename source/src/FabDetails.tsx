@@ -15,9 +15,8 @@ type Details = {
 };
 // HTML from the publisher becomes plain text; no remote markup, links or scripts enter the app DOM.
 export function descriptionText(html: string) { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,iframe,object,template').forEach(n => n.remove()); d.querySelectorAll('p,div,li,h1,h2,h3,h4,br,tr').forEach(n => { n.prepend(d.createTextNode(n.tagName === 'LI' ? '\n• ' : '\n')); }); return (d.body.textContent || '').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); }
-export function FabDetails({ item, busy, onClose, onDownload }: {
+export function FabDetails({ item, onClose, onDownload }: {
     item: FabItem;
-    busy: boolean;
     onClose: () => void;
     onDownload: (item: FabItem, install?: boolean, downloadOnly?: boolean) => void;
 }) {
@@ -69,7 +68,7 @@ export function FabDetails({ item, busy, onClose, onDownload }: {
     <h3>{tr("Описание")}</h3><div className="fab-info-description">{descriptionText(info?.description || item.description || '') || tr('Автор не предоставил описание.')}</div>
    </div><aside><h3>{tr("Совместимость")}</h3><div className="fab-info-versions">{tr(item.engineVersions.length ? item.engineVersions.map(v => <span className="engine-pill" key={v}>{tr("UE ")}{tr(v)}</span>) : <p className="muted">{tr("Версии не указаны")}</p>)}</div><h3>{tr("Платформы")}</h3><p>{tr([...new Set(item.versions.flatMap(v => v.platforms))].join(', ') || 'Не указаны')}</p>
     <button className="primary" onClick={() => { onClose(); onDownload(item, false, true); }}><Download size={17}/>{tr("Скачать в хранилище")}</button>
-    {tr(item.kind !== 'Plugin' && <button disabled={busy} onClick={() => { onClose(); onDownload(item, true); }}>{tr(item.kind === 'Project' ? 'Создать проект' : 'Добавить в проект')}</button>)}
+    {tr(item.kind !== 'Plugin' && <button onClick={() => { onClose(); onDownload(item, true); }}>{tr(item.kind === 'Project' ? 'Создать проект' : 'Добавить в проект')}</button>)}
     {tr(info?.url && <button onClick={openSite}><ExternalLink size={17}/>{tr("Открыть на Fab")}</button>)}
     {tr(!!info?.cachedAt && <p className="muted">{tr("Информация сохранена ")}{tr(new Date(info.cachedAt * 1000).toLocaleString(getLocale()))}</p>)}
    </aside></div>

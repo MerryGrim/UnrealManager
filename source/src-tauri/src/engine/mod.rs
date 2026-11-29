@@ -11,6 +11,7 @@ use std::{
     },
 };
 pub mod install;
+pub(crate) mod queue;
 pub mod delete;
 mod manifest;
 mod prerequisites;
@@ -22,6 +23,7 @@ pub mod location;
 #[derive(Default)]
 pub struct EngineState {
     plan: Mutex<Option<Plan>>,
+    queue: queue::Queue,
     pub active: AtomicBool,
     pub(crate) cancel: std::sync::Arc<AtomicBool>,
     pub(crate) paused: std::sync::Arc<AtomicBool>,
@@ -29,6 +31,14 @@ pub struct EngineState {
     stoppable_task: Mutex<Option<String>>,
     pub(crate) suspend: std::sync::Arc<AtomicBool>,
     pub(crate) resumable: AtomicBool,
+}
+impl EngineState {
+    fn check_draft_path(&self, path: &str) -> Result<(), String> {
+        if self.active.load(Ordering::SeqCst) && !self.queue.running(None) {
+            return Err("Дождитесь текущей операции с движком".into());
+        }
+        self.queue.check_path(path)
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -294,7 +304,6 @@ pub async fn engine_prepare(
     app: tauri::AppHandle,
     epic: tauri::State<'_, crate::epic::EpicState>,
     state: tauri::State<'_, EngineState>,
-    vault: tauri::State<'_, crate::vault::VaultState>,
     app_name: String,
     path: String,
     selected: Option<Vec<String>>,
@@ -302,11 +311,7 @@ pub async fn engine_prepare(
     modify: Option<bool>,
 ) -> Result<Preview, String> {
     let _update_operation=crate::app_updates::operation()?;
-    if state.active.load(Ordering::SeqCst) {
-        return Err("Дождитесь текущей операции с движком".into());
-    }
-    if vault.active.swap(true,Ordering::SeqCst){return Err("Дождитесь текущей операции с хранилищем".into());}
-    let _vault=install::Busy(&vault.active);
+    state.check_draft_path(&path)?;
     let modify = modify.unwrap_or(false);
     if modify && !update { return Err("Установленный движок не найден. Повторите сканирование.".into()); }
     let root = target(&path)?;
@@ -877,10 +882,8 @@ mod component_tests {
 }
 
 #[tauri::command]
-pub fn engine_discard(state: tauri::State<'_, EngineState>) {
-    if !state.active.load(Ordering::SeqCst) {
-        if let Ok(mut p) = state.plan.lock() {
-            *p = None;
-        }
+pub fn engine_discard(state: tauri::State<'_, EngineState>, id: Option<String>) {
+    if let Ok(mut plan) = state.plan.lock() {
+        if id.as_ref().is_none_or(|id| plan.as_ref().is_some_and(|p| p.info.id == *id)) { *plan = None; }
     }
 }

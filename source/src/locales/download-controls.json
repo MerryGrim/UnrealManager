@@ -12,7 +12,8 @@
     "На этом этапе пауза недоступна.": "The download cannot be paused at this stage.",
     "Верните загрузку после другого задания очереди.": "Place the download after another job in the queue.",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "The saved download record could not be removed. Its files were kept. Try cancelling again.",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "The saved download does not match the queued job. Its files were kept."
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "The saved download does not match the queued job. Its files were kept.",
+    "Для этой папки уже запланирована установка движка.": "An engine installation is already scheduled for this folder."
   },
   "de": {
     "Перетащить активную загрузку в очередь": "Aktiven Download in die Warteschlange ziehen",
@@ -27,7 +28,8 @@
     "На этом этапе пауза недоступна.": "Der Download kann in dieser Phase nicht pausiert werden.",
     "Верните загрузку после другого задания очереди.": "Ordnen Sie den Download hinter einer anderen Aufgabe in der Warteschlange ein.",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "Der gespeicherte Downloadeintrag konnte nicht entfernt werden. Die Dateien wurden behalten. Versuchen Sie erneut, den Download abzubrechen.",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "Der gespeicherte Download passt nicht zur Aufgabe in der Warteschlange. Die Dateien wurden behalten."
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "Der gespeicherte Download passt nicht zur Aufgabe in der Warteschlange. Die Dateien wurden behalten.",
+    "Для этой папки уже запланирована установка движка.": "Für diesen Ordner ist bereits eine Engine-Installation geplant."
   },
   "it": {
     "Перетащить активную загрузку в очередь": "Trascina il download attivo nella coda",
@@ -42,7 +44,8 @@
     "На этом этапе пауза недоступна.": "Non è possibile mettere in pausa il download in questa fase.",
     "Верните загрузку после другого задания очереди.": "Sposta il download dopo un'altra operazione in coda.",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "Impossibile rimuovere la voce del download salvato. I file sono stati conservati. Riprova ad annullare il download.",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "Il download salvato non corrisponde al processo in coda. I file sono stati conservati."
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "Il download salvato non corrisponde al processo in coda. I file sono stati conservati.",
+    "Для этой папки уже запланирована установка движка.": "Per questa cartella è già prevista un’installazione del motore."
   },
   "es": {
     "Перетащить активную загрузку в очередь": "Arrastrar la descarga activa a la cola",
@@ -57,7 +60,8 @@
     "На этом этапе пауза недоступна.": "La descarga no se puede pausar en esta fase.",
     "Верните загрузку после другого задания очереди.": "Coloca la descarga después de otra tarea de la cola.",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "No se pudo eliminar el registro de la descarga guardada. Se conservaron los archivos. Intenta cancelar la descarga de nuevo.",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "La descarga guardada no coincide con la tarea en cola. Se conservaron los archivos."
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "La descarga guardada no coincide con la tarea en cola. Se conservaron los archivos.",
+    "Для этой папки уже запланирована установка движка.": "Ya hay una instalación del motor en cola para esta carpeta."
   },
   "fr": {
     "Перетащить активную загрузку в очередь": "Faire glisser le téléchargement actif dans la file",
@@ -72,7 +76,8 @@
     "На этом этапе пауза недоступна.": "Le téléchargement ne peut pas être mis en pause à cette étape.",
     "Верните загрузку после другого задания очереди.": "Placez le téléchargement après une autre tâche dans la file.",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "L’entrée du téléchargement enregistré n’a pas pu être supprimée. Les fichiers ont été conservés. Réessayez d’annuler le téléchargement.",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "Le téléchargement enregistré ne correspond pas à la tâche en file. Les fichiers ont été conservés."
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "Le téléchargement enregistré ne correspond pas à la tâche en file. Les fichiers ont été conservés.",
+    "Для этой папки уже запланирована установка движка.": "Une installation du moteur est déjà prévue dans ce dossier."
   },
   "zh": {
     "Перетащить активную загрузку в очередь": "将当前下载拖入队列",
@@ -87,7 +92,8 @@
     "На этом этапе пауза недоступна.": "此阶段无法暂停下载。",
     "Верните загрузку после другого задания очереди.": "请将下载移到队列中另一项任务之后。",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "无法删除已保存的下载记录。文件已保留。请重试取消下载。",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "已保存的下载与队列任务不符。文件已保留。"
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "已保存的下载与队列任务不符。文件已保留。",
+    "Для этой папки уже запланирована установка движка.": "此文件夹已有一个引擎安装任务。"
   },
   "ja": {
     "Перетащить активную загрузку в очередь": "実行中のダウンロードをキューにドラッグ",
@@ -102,7 +108,8 @@
     "На этом этапе пауза недоступна.": "この段階ではダウンロードを一時停止できません。",
     "Верните загрузку после другого задания очереди.": "ダウンロードをキュー内の別のタスクの後ろに移動してください。",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "保存済みのダウンロード記録を削除できませんでした。ファイルは保持されています。もう一度キャンセルしてください。",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "保存済みのダウンロードがキューのタスクと一致しません。ファイルは保持されています。"
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "保存済みのダウンロードがキューのタスクと一致しません。ファイルは保持されています。",
+    "Для этой папки уже запланирована установка движка.": "このフォルダーにはすでにエンジンのインストールが予約されています。"
   },
   "ko": {
     "Перетащить активную загрузку в очередь": "진행 중인 다운로드를 대기열로 끌기",
@@ -117,6 +124,7 @@
     "На этом этапе пауза недоступна.": "이 단계에서는 다운로드를 일시 중지할 수 없습니다.",
     "Верните загрузку после другого задания очереди.": "다운로드를 대기열의 다른 작업 뒤에 배치하세요.",
     "Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.": "저장된 다운로드 기록을 제거하지 못했습니다. 파일은 보존되었습니다. 다운로드 취소를 다시 시도하세요.",
-    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "저장된 다운로드가 대기열 작업과 일치하지 않습니다. 파일은 보존되었습니다."
+    "Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.": "저장된 다운로드가 대기열 작업과 일치하지 않습니다. 파일은 보존되었습니다.",
+    "Для этой папки уже запланирована установка движка.": "이 폴더에 엔진 설치가 이미 대기 중입니다."
   }
 }

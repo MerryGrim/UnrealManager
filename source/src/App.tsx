@@ -53,6 +53,7 @@ export default function App() {
     const [libraryRefresh, setLibraryRefresh] = useState(0);
     const [pluginLibraryRequest, setPluginLibraryRequest] = useState(0);
     const [updateCount, setUpdateCount] = useState(0);
+    const [waitingEngines, setWaitingEngines] = useState<EngineTransfer[]>([]);
     const [engineProgress, setEngineProgress] = useState<EngineTransfer | null>(null);
     const [engines, setEngines] = useState<EngineInstall[]>([]);
     const [projects, setProjects] = useState<UnrealProject[]>([]);
@@ -62,7 +63,7 @@ export default function App() {
     }
     catch (e) {
         setError(`Проект установлен, но список не удалось обновить: ${String(e)}`);
-    } }, engines, () => setSection('plugins'), engineProgress ? {progress:engineProgress,onOpen:()=>setSection('engines')} : null);
+    } }, engines, () => setSection('plugins'), engineProgress ? {progress:engineProgress,waiting:waitingEngines,onOpen:(id=engineProgress.taskId)=>{setSection('engines');if(id)window.dispatchEvent(new CustomEvent('um-resume-engine',{detail:id}));}} : null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const refresh = async () => {
@@ -82,25 +83,26 @@ export default function App() {
     };
     useEffect(() => { refresh(); }, []);
     const queueProgress = vault.queueActive?.progress;
-    const downloadPhase = engineProgress ? `${engineProgress.paused ? tr('На паузе') : formatEnginePhase(engineProgress.phase)}${engineProgressPercent(engineProgress)!==undefined ? ` · ${enginePercentText(engineProgress)}` : ''}`
+    const downloadPhase = engineProgress && engineProgress.phase !== 'В очереди' ? `${engineProgress.paused ? tr('На паузе') : formatEnginePhase(engineProgress.phase)}${engineProgressPercent(engineProgress)!==undefined ? ` · ${enginePercentText(engineProgress)}` : ''}`
         : vault.queueActive ? `${queueProgress?.paused ? tr('На паузе') : queueProgress?.phase || tr('Подготовка загрузки')}${queueProgress?.total ? ` · ${Math.min(100,Math.floor(queueProgress.done/queueProgress.total*100))}%` : ''}`
         : vault.tileProgress ? `${vault.tileProgress.phase} · ${vault.tileProgress.percent}%`
-        : vault.busy ? 'Операция с хранилищем…' : vault.queuedCount ? vault.queue.paused ? 'Очередь приостановлена' : 'Ожидает завершения текущей операции' : 'Нет активных загрузок';
+        : engineProgress ? engineProgress.phase : vault.busy ? 'Операция с хранилищем…' : vault.queuedCount ? vault.queue.paused ? 'Очередь приостановлена' : 'Ожидает завершения текущей операции' : 'Нет активных загрузок';
+    const waitingCount = vault.queuedCount + waitingEngines.length + (engineProgress?.phase === 'В очереди' ? 1 : 0);
     return <div className="app-shell">
     <WorkspaceHeader section={section} items={nav.filter(item => ['engines', 'projects', 'library', 'plugins', 'updates'].includes(item.id)).map(item => ({...item,label:item.id === 'engines' ? 'Движки' : item.label,badge:item.id === 'updates' ? updateCount : undefined}))} onNavigate={value => setSection(value as Section)} accountMenu={<AccountMenu account={epic.account} busy={epic.accountBusy} onLogin={openLogin} onLogout={epic.logout} onRedeem={() => setRedeemOpen(true)} onAbout={() => setAbout(true)}/>}/>
     <PageActionsTarget.Provider value={actionsTarget}><main className={`main workspace-main ${section === 'home' ? 'home-main' : ''}`}>
       {tr(section !== 'home' && <header className="workspace-heading"><h1>{tr(title(section))}</h1><div className="page-actions" ref={setActionsTarget}></div></header>)}
       <div className="workspace-page">      {tr(error ? <div role="alert" className="empty">{tr(error)}<button onClick={refresh}>{tr("Повторить")}</button></div> : section === 'home' && <HomeView downloaded={vault.items.length} engines={engines} projects={projects} onGo={setSection} onRemoved={path => setProjects(current => current.filter(p => p.path !== path))}/>)}      
-      <PageActionsTarget.Provider value={section === 'engines' ? actionsTarget : null}><div className="library-view" hidden={section !== 'engines'}><EnginesView active={section === 'engines'} engines={engines} onRefresh={refresh} onProgress={setEngineProgress}/></div></PageActionsTarget.Provider>      
+      <PageActionsTarget.Provider value={section === 'engines' ? actionsTarget : null}><div className="library-view" hidden={section !== 'engines'}><EnginesView active={section === 'engines'} engines={engines} onRefresh={refresh} onProgress={setEngineProgress} onQueueChange={setWaitingEngines}/></div></PageActionsTarget.Provider>
       <PageActionsTarget.Provider value={section === 'projects' ? actionsTarget : null}><div className="library-view" hidden={section !== 'projects'}><ProjectsView active={section === 'projects'} projects={projects} onProjects={setProjects} initialLoading={loading} onRemoved={removeProject}/></div></PageActionsTarget.Provider>
       <PageActionsTarget.Provider value={section === 'library' ? actionsTarget : null}><div className="library-view" hidden={section !== 'library'}><FabLibrary pluginRequest={pluginLibraryRequest} account={epic.account} onLogin={epic.openLogin} onDownload={vault.select} downloadBusy={vault.busy} downloadProgress={vault.tileProgress} pendingProgress={vault.pendingProgress} onResume={id=>window.dispatchEvent(new CustomEvent('um-resume-vault',{detail:id}))} refreshSignal={libraryRefresh} downloaded={vault.items} onVaultChanged={vault.refresh}/></div></PageActionsTarget.Provider>
       {tr(section === 'plugins' && <PluginsView onDownload={item => vault.select(item, false, true)} transfers={vault.updateTransfers} downloadProgress={vault.tileProgress} pendingProgress={vault.pendingProgress} onResume={id=>window.dispatchEvent(new CustomEvent('um-resume-vault',{detail:id}))} items={vault.items} busy={vault.busy} onInstall={vault.openInstall} onUpdate={vault.openProjectUpdate} onLibrary={() => { setPluginLibraryRequest(n => n + 1); setSection('library'); }} onRefresh={vault.refresh}/>)}
-      <PageActionsTarget.Provider value={section === 'updates' ? actionsTarget : null}><div className="library-view" hidden={section !== 'updates'}><UpdatesView transfers={vault.updateTransfers} items={vault.items} account={epic.account} busy={vault.busy} onDownload={vault.openUpdate} onProjectUpdate={vault.openProjectUpdate} onCount={setUpdateCount}/></div></PageActionsTarget.Provider>
+      <PageActionsTarget.Provider value={section === 'updates' ? actionsTarget : null}><div className="library-view" hidden={section !== 'updates'}><UpdatesView queueItems={vault.queue.items} transfers={vault.updateTransfers} items={vault.items} account={epic.account} busy={vault.busy} onDownload={vault.openUpdate} onProjectUpdate={vault.openProjectUpdate} onCount={setUpdateCount}/></div></PageActionsTarget.Provider>
       {section === 'downloads' && vault.view}
       {section === 'settings' && <SettingsView category={settingsCategory} onCategoryChange={setSettingsCategory} appUpdates={appUpdates} vaultBusy={vault.busy||!!engineProgress} onVaultChanged={vault.refresh} epicVaultSettings={vault.epicSettings}/>}
       </div>
     </main></PageActionsTarget.Provider>
-    <footer className="workspace-footer"><button className={section === 'downloads' ? 'active' : ''} aria-current={section === 'downloads' ? 'page' : undefined} onClick={() => setSection('downloads')}><Download size={16}/>{tr(downloadPhase)}{vault.queuedCount>0&&<> · {tr('В очереди')}: {vault.queuedCount}</>}</button><button className={section === 'settings' ? 'active' : ''} aria-current={section === 'settings' ? 'page' : undefined} onClick={() => setSection('settings')}><Settings size={16}/>{tr("Настройки")}</button></footer>
+    <footer className="workspace-footer"><button className={section === 'downloads' ? 'active' : ''} aria-current={section === 'downloads' ? 'page' : undefined} onClick={() => setSection('downloads')}><Download size={16}/>{tr(downloadPhase)}{waitingCount>0&&<> · {tr('В очереди')}: {waitingCount}</>}</button><button className={section === 'settings' ? 'active' : ''} aria-current={section === 'settings' ? 'page' : undefined} onClick={() => setSection('settings')}><Settings size={16}/>{tr("Настройки")}</button></footer>
     {tr(epic.accountError && <div className="account-notice" role="alert">{isEpicAuthRequired(epic.accountError) ? <EpicAuthError error={epic.accountError}/> : tr(epic.accountError)}<span>{tr("Вход доступен в меню аккаунта справа сверху.")}</span></div>)}
     {section !== 'settings' && <AppUpdateNotice updates={appUpdates} onOpen={() => { setSettingsCategory('appupdates'); setSection('settings'); }}/>}
     <ClosePrompt/>{tr(epic.dialog)}{tr(vault.dialog)}{tr(about && <AboutDialog onClose={() => setAbout(false)}/>)}

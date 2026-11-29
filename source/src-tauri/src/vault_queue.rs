@@ -15,14 +15,30 @@ const SAVE_ERROR:&str="Не удалось сохранить очередь. С
 const CANCEL_ERROR:&str="Не удалось удалить запись сохранённой загрузки. Файлы сохранены. Повторите отмену.";
 fn failed_entry(entry:&mut Entry,partial:bool,error:&str){
  entry.status=if partial{Status::Interrupted}else{Status::NeedsAction};
- entry.error=Some(if error==crate::epic::AUTH_REQUIRED{crate::epic::AUTH_REQUIRED}else if partial||error==PARTIAL{PARTIAL}else if error==VAULT{VAULT}else if error==ACCOUNT{ACCOUNT}else if error=="Недостаточно свободного места."{"Недостаточно свободного места."}else{"Не удалось выполнить загрузку. Повторите попытку."}.into());
+ entry.error=Some(if error==crate::epic::AUTH_REQUIRED{crate::epic::AUTH_REQUIRED}else if partial||error==PARTIAL{PARTIAL}else if error==VAULT{VAULT}else if error==ACCOUNT{ACCOUNT}else if entry.request.install.is_some()&&matches!(error,"Подготовьте установку заново"|"Версия движка изменилась. Повторите подтверждение."|"Обнаружены конфликты файлов. Ничего не перезаписано"|"Для нового проекта выберите ещё не существующий каталог"){error}else if error=="Недостаточно свободного места."{"Недостаточно свободного места."}else{"Не удалось выполнить загрузку. Повторите попытку."}.into());
 }
 static WAKE:tokio::sync::Notify=tokio::sync::Notify::const_new();
-pub(crate) fn wake(){WAKE.notify_one();}
+pub(crate) fn wake(){WAKE.notify_one();crate::engine::queue::wake();}
 
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub struct Request{pub asset_id:String,pub artifact_id:String,pub selected_engine:String,pub title:String}
+pub struct Request{
+ pub asset_id:String,pub artifact_id:String,pub selected_engine:String,pub title:String,
+ #[serde(default,skip_serializing_if="Option::is_none")]pub manual_intent:Option<crate::vault::transfers::Intent>,
+ #[serde(default,skip_serializing_if="Option::is_none")]pub update_id:Option<String>,
+ #[serde(default,skip_serializing_if="Option::is_none")]pub install:Option<QueuedInstall>,
+}
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct QueuedInstall{
+ pub package_id:String,pub kind:String,pub project:String,pub project_name:String,pub engine_version:String,pub accept_version:bool,
+}
+impl QueuedInstall{
+ fn valid(&self)->bool{
+  self.package_id.len()==40&&self.package_id.bytes().all(|b|b.is_ascii_hexdigit())&&matches!(self.kind.as_str(),"Asset"|"Plugin"|"Project")&&
+  Path::new(&self.project).is_absolute()&&self.project.len()<=2000&&self.project_name.len()<=100&&self.engine_version.len()<=100
+ }
+}
 #[derive(Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 enum Status{Pending,Preparing,Downloading,NeedsAction,Interrupted}
@@ -40,13 +56,13 @@ struct Inner{disk:Disk,paused:bool,user_paused:bool,stopping:bool,error:Option<S
 pub struct QueueState{inner:Mutex<Inner>,path:PathBuf}
 #[derive(Clone,Serialize)]
 #[serde(rename_all="camelCase")]
-pub struct QueueItem{id:String,#[serde(flatten)]request:Request,requested_vault_path:String,status:Status,package_id:Option<String>,error:Option<String>,progress:Option<Progress>,control_pending:Option<Control>,can_defer:bool,can_cancel:bool}
+pub struct QueueItem{id:String,#[serde(flatten)]request:Request,requested_vault_path:String,status:Status,package_id:Option<String>,error:Option<String>,progress:Option<Progress>,control_pending:Option<Control>,resume_in_queue:bool,can_defer:bool,can_cancel:bool}
 #[derive(Clone,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct Snapshot{revision:u64,paused:bool,active_id:Option<String>,items:Vec<QueueItem>,error:Option<String>,completed:Option<Package>}
 fn valid_request(r:&Request)->bool{
  let identifier=|s:&str|!s.is_empty()&&s.len()<=512&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b));
- identifier(&r.asset_id)&&identifier(&r.artifact_id)&&!r.selected_engine.is_empty()&&r.selected_engine.len()<=100&&r.selected_engine.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b))&&!r.title.trim().is_empty()&&r.title.len()<=1024&&!r.title.chars().any(char::is_control)
+ identifier(&r.asset_id)&&identifier(&r.artifact_id)&&!r.selected_engine.is_empty()&&r.selected_engine.len()<=100&&r.selected_engine.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b))&&!r.title.trim().is_empty()&&r.title.len()<=1024&&!r.title.chars().any(char::is_control)&&r.update_id.as_ref().is_none_or(|id|identifier(id))&&r.install.as_ref().is_none_or(QueuedInstall::valid)
 }
 fn validate(d:&Disk)->Result<(),String>{
  if d.schema!=1||d.items.len()>LIMIT{return Err(BAD.into());}
@@ -76,7 +92,7 @@ fn snapshot(i:&Inner)->Snapshot{
   let progress=if active.as_ref()==Some(&e.id){i.progress.clone().or_else(||e.saved_progress.clone())}else{e.saved_progress.clone()};
   let control=active.as_ref()==Some(&e.id)&&e.control.is_none()&&(e.status==Status::Preparing||progress.as_ref().is_none_or(|p|p.can_pause));
   let can_defer=control&&i.disk.items.iter().any(|other|other.id!=e.id&&other.status==Status::Pending&&other.control.is_none());
-  QueueItem{id:e.id.clone(),request:e.request.clone(),requested_vault_path:e.requested_vault_path.clone(),status:e.status,package_id:e.package_id.clone(),error:e.error.clone(),progress,control_pending:e.control,can_defer,can_cancel:control}
+  QueueItem{id:e.id.clone(),request:e.request.clone(),requested_vault_path:e.requested_vault_path.clone(),status:e.status,package_id:e.package_id.clone(),error:e.error.clone(),progress,control_pending:e.control,resume_in_queue:e.owned_transfer,can_defer,can_cancel:control}
  }).collect(),error:i.error.clone(),completed:None}
 }
 impl QueueState{
@@ -195,9 +211,43 @@ fn settle_ordered(d:&mut Disk,paused:&mut bool,user_paused:&mut bool,id:&str,out
 pub fn vault_queue_get(state:tauri::State<'_,QueueState>)->Result<Snapshot,String>{state.get()}
 #[tauri::command]
 pub async fn vault_queue_enqueue(app:tauri::AppHandle,state:tauri::State<'_,QueueState>,epic:tauri::State<'_,crate::epic::EpicState>,request:Request)->Result<Snapshot,String>{
- let _operation=crate::app_updates::operation()?;if !valid_request(&request){return Err("Некорректное задание очереди.".into());}
+ let _operation=crate::app_updates::operation()?;if !valid_request(&request)||request.manual_intent.is_some(){return Err("Некорректное задание очереди.".into());}
  let account=crate::epic::queue_account(&app,&epic).await?;let path=crate::storage::vault().to_string_lossy().into_owned();
  let s=state.transaction(move|d,paused,user_paused|enqueue(d,paused,*user_paused,request,path,account))?;Ok(changed(&app,s))
+}
+#[tauri::command]
+pub async fn vault_queue_resume(app:tauri::AppHandle,state:tauri::State<'_,QueueState>,epic:tauri::State<'_,crate::epic::EpicState>,id:String)->Result<Snapshot,String>{
+ let _operation=crate::app_updates::operation()?;
+ let account=crate::epic::queue_account(&app,&epic).await?;
+ let path=crate::storage::vault().to_string_lossy().into_owned();
+ if !crate::vault::transfers::has_saved_task(&id)?{
+  let s=state.transaction(|d,paused,user_paused|{
+   let entry=d.items.iter_mut().find(|e|e.package_id.as_ref()==Some(&id)&&matches!(e.status,Status::Interrupted|Status::NeedsAction)&&e.control.is_none()).ok_or(STALE)?;
+   if entry.account_key!=account{return Err(ACCOUNT.into());}
+   if entry.requested_vault_path!=path{return Err(VAULT.into());}
+   entry.status=Status::Pending;entry.resume_saved=false;entry.error=None;
+   if !*user_paused{*paused=false;}Ok(())
+  })?;
+  return Ok(changed(&app,s));
+ }
+ let saved_id=id.clone();
+ let request=tauri::async_runtime::spawn_blocking(move||crate::vault::transfers::resume_request(&saved_id)).await.map_err(|_|BAD)??;
+ let s=state.transaction(move|d,paused,user_paused|{
+  let index=if let Some(index)=d.items.iter().position(|e|e.package_id.as_ref()==Some(&id)){
+   let entry=&d.items[index];
+   if entry.account_key!=account{return Err(ACCOUNT.into());}
+   if entry.requested_vault_path!=path{return Err(VAULT.into());}
+   if !matches!(entry.status,Status::NeedsAction|Status::Interrupted)||entry.control.is_some(){return Err(STALE.into());}
+   index
+  }else{enqueue(d,paused,*user_paused,request.clone(),path,account)?;d.items.len()-1};
+  let entry=&mut d.items[index];
+  if entry.request.asset_id!=request.asset_id||entry.request.artifact_id!=request.artifact_id||entry.request.selected_engine!=request.selected_engine{return Err(PARTIAL.into());}
+  if !entry.owned_transfer{entry.request=request;}
+  entry.status=Status::Pending;entry.package_id=Some(id);entry.resume_saved=true;entry.owned_transfer=true;entry.error=None;
+  if !*user_paused{*paused=false;}
+  Ok(())
+ })?;
+ Ok(changed(&app,s))
 }
 #[tauri::command]
 pub fn vault_queue_remove(app:tauri::AppHandle,state:tauri::State<'_,QueueState>,id:String,expected_revision:u64)->Result<Snapshot,String>{
@@ -265,7 +315,7 @@ pub(crate) fn setup(app:&tauri::AppHandle){
 #[cfg(test)]mod tests{
  use super::*;
  fn root()->PathBuf{std::env::temp_dir().join(format!("um-queue-{}",uuid::Uuid::new_v4()))}
- fn request(id:&str)->Request{Request{asset_id:format!("asset-{id}"),artifact_id:format!("artifact-{id}"),selected_engine:"5.7".into(),title:format!("Synthetic {id}")}}
+ fn request(id:&str)->Request{Request{asset_id:format!("asset-{id}"),artifact_id:format!("artifact-{id}"),selected_engine:"5.7".into(),title:format!("Synthetic {id}"),install:None,update_id:None,manual_intent:None}}
  fn add(q:&QueueState,id:&str)->Snapshot{q.transaction(|d,p,u|enqueue(d,p,*u,request(id),"X:/Fixture/Vault".into(),"a".repeat(64))).unwrap()}
  fn active_queue(path:PathBuf)->(QueueState,VaultState,Snapshot){
   let q=QueueState::load(path);for id in ["one","two","three"]{add(&q,id);}

@@ -128,7 +128,7 @@ export function FabCover({ item }: {
     return <span ref={ref} className="fab-cover">{tr(src ? <img src={src} alt={tr("")} loading="lazy"/> : <PackageOpen size={36} aria-hidden="true"/>)}</span>;
 }
 export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloadProgress, refreshSignal, downloaded, onVaultChanged, pluginRequest = 0,pendingProgress={},onResume }: {
-    pendingProgress?:Record<string,{id:string;percent:number;phase:string;taskId:string}>;
+    pendingProgress?:Record<string,{id:string;percent:number;phase:string;taskId?:string}>;
     onResume?:(id:string)=>void;
     pluginRequest?: number;
     account: Account;

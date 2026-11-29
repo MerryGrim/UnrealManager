@@ -10,6 +10,9 @@ export type VaultQueueItem = {
     id: string;
     assetId: string;
     artifactId: string;
+    updateId?: string;
+    resumeInQueue?: boolean;
+    install?: {project:string};
     selectedEngine: string;
     title: string;
     requestedVaultPath: string;
@@ -103,11 +106,10 @@ export function QueueActiveTransfer({active, revision = 0, busy = false, onPause
     </article>;
 }
 
-export function VaultQueue({queue, manualActive, busy, resumeBusy, error, onPaused, onReorder, onRemove, onRetry, onResume, onDefer}: {
+export function VaultQueue({queue, manualActive, busy, error, onPaused, onReorder, onRemove, onRetry, onResume, onDefer}: {
     queue: VaultQueueSnapshot;
     manualActive?: ManualVaultTransfer | null;
     busy: boolean;
-    resumeBusy: boolean;
     error: string;
     onPaused: (paused: boolean) => void;
     onReorder: (ids: string[], revision: number) => void;
@@ -185,8 +187,8 @@ export function VaultQueue({queue, manualActive, busy, resumeBusy, error, onPaus
                     }}
                     onPointerCancel={() => {pointerDrag.current = null;}}
                     onLostPointerCapture={() => {pointerDrag.current = null;}}>{movable ? <GripVertical size={18}/> : <PackageOpen size={18}/>}</span>
-                <div className="vault-queue-info"><b>{movable ? `${position + 1}. ` : ''}{item.title}</b><p role={controlling ? 'status' : undefined}>UE {item.selectedEngine} · {tr(item.controlPending === 'cancel' ? 'Останавливаем загрузку…' : movable ? 'В очереди' : item.status === 'interrupted' ? 'Загрузка прервана' : 'Требует внимания')}{savedPercent !== undefined ? ` · ${savedPercent}%` : ''}</p><small>{item.requestedVaultPath}</small><EpicAuthError error={item.error || ''}/></div>
-                <div className="vault-queue-actions">{movable ? <><button className="icon" disabled={busy || controlling || position === 0 || !!pending[position - 1]?.controlPending} aria-label={tr(`Выше: ${item.title}`)} onClick={() => move(item.id, -1)}><ArrowUp size={17}/></button><button className="icon" disabled={busy || controlling || position === pending.length - 1 || !!pending[position + 1]?.controlPending} aria-label={tr(`Ниже: ${item.title}`)} onClick={() => move(item.id, 1)}><ArrowDown size={17}/></button></> : item.status === 'interrupted' && item.packageId ? <button disabled={busy || resumeBusy || !!active || controlling} onClick={() => onResume(item.packageId!)}>{tr('Продолжить загрузку')}</button> : <button disabled={busy || controlling} onClick={() => onRetry(item.id, queue.revision)}>{tr('Повторить')}</button>}
+                <div className="vault-queue-info"><b>{movable ? `${position + 1}. ` : ''}{item.title}</b><p role={controlling ? 'status' : undefined}>UE {item.selectedEngine} · {tr(item.controlPending === 'cancel' ? 'Останавливаем загрузку…' : movable ? 'В очереди' : item.status === 'interrupted' ? 'Загрузка прервана' : 'Требует внимания')}{savedPercent !== undefined ? ` · ${savedPercent}%` : ''}</p><small>{item.install?.project || item.requestedVaultPath}</small><EpicAuthError error={item.error || ''}/></div>
+                <div className="vault-queue-actions">{movable ? <><button className="icon" disabled={busy || controlling || position === 0 || !!pending[position - 1]?.controlPending} aria-label={tr(`Выше: ${item.title}`)} onClick={() => move(item.id, -1)}><ArrowUp size={17}/></button><button className="icon" disabled={busy || controlling || position === pending.length - 1 || !!pending[position + 1]?.controlPending} aria-label={tr(`Ниже: ${item.title}`)} onClick={() => move(item.id, 1)}><ArrowDown size={17}/></button></> : item.status === 'interrupted' && item.packageId ? <button disabled={busy || controlling} onClick={() => onResume(item.packageId!)}>{tr('Продолжить загрузку')}</button> : <button disabled={busy || controlling} onClick={() => onRetry(item.id, queue.revision)}>{tr('Повторить')}</button>}
                     <button className="icon" disabled={busy || controlling} aria-label={tr(`Убрать из очереди: ${item.title}`)} onClick={() => onRemove(item.id, queue.revision)}><X size={17}/></button>
                 </div>
             </article>;

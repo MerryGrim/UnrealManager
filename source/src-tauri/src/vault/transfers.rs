@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::LazyLock;
 pub(super) const STOPPED:&str="Загрузка остановлена. Готовые файлы сохранены для повторной попытки";
-#[derive(Clone,Serialize,Deserialize)]#[serde(rename_all="camelCase")]
+#[derive(Clone,PartialEq,Serialize,Deserialize)]#[serde(rename_all="camelCase")]
 pub struct Intent {pub mode:String,pub project:String,pub project_name:String,pub engine_version:String,#[serde(default)]pub update_id:Option<String>}
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -27,15 +27,26 @@ fn save_at(base:&Path,plan:&Plan)->Result<(),String>{
 fn load_at(base:&Path,id:&str)->Result<Plan,String>{let mut plan:Plan=crate::engine::resume::read_compressed(&owned(base,id,"zlib")?)?;if plan.info.id!=id{return Err("Задача Vault не совпадает с записью".into());}normalize_plan_kind(&mut plan);Ok(plan)}
 const QUEUE_SCOPE:&str="Сохранённая загрузка не соответствует заданию очереди. Файлы сохранены.";
 fn queue_binding(plan:&Plan,request:&crate::vault_queue::Request,id:&str,vault:&Path)->Result<(),String>{
- if plan.intent.is_some()||!plan.info.source.is_empty()||plan.info.id!=id||plan.info.asset_id!=request.asset_id||plan.info.artifact_id!=request.artifact_id||plan.info.selected_engine!=request.selected_engine||Path::new(&plan.info.path)!=vault.join(id){return Err(QUEUE_SCOPE.into());}Ok(())
+ if plan.intent!=request.manual_intent||!plan.info.source.is_empty()||plan.info.id!=id||plan.info.asset_id!=request.asset_id||plan.info.artifact_id!=request.artifact_id||plan.info.selected_engine!=request.selected_engine||Path::new(&plan.info.path)!=vault.join(id){return Err(QUEUE_SCOPE.into());}Ok(())
 }
 fn queued_at(base:&Path,request:&crate::vault_queue::Request,id:&str,vault:&Path)->Result<Option<Plan>,String>{
  let json=owned(base,id,"json")?;let compressed=owned(base,id,"zlib")?;
  if !json.exists()&&!compressed.exists(){return Ok(None);}
- // Check the original intent before normalizing old project-kind metadata:
- // a queue request never acquires a manual project's installation intention.
+ // Only an explicit resume can adopt the exact saved manual intention.
  let mut plan:Plan=crate::engine::resume::read_compressed(&compressed)?;
  queue_binding(&plan,request,id,vault)?;normalize_plan_kind(&mut plan);Ok(Some(plan))
+}
+pub(crate) fn resume_request(id:&str)->Result<crate::vault_queue::Request,String>{
+ let mut plan:Plan=crate::engine::resume::read_compressed(&owned(&directory(),id,"zlib")?)?;
+ if plan.info.id!=id{return Err(QUEUE_SCOPE.into());}
+ if normalize_plan_kind(&mut plan){return Err(PROJECT_DESTINATION_REQUIRED.into());}
+ validate(&plan)?;
+ let info=&plan.info;
+ let install=plan.intent.as_ref().filter(|intent|intent.mode=="install").map(|intent|crate::vault_queue::QueuedInstall{
+  package_id:info.id.clone(),kind:info.kind.clone(),project:intent.project.clone(),project_name:intent.project_name.clone(),engine_version:intent.engine_version.clone(),accept_version:true
+ });
+ Ok(crate::vault_queue::Request{asset_id:info.asset_id.clone(),artifact_id:info.artifact_id.clone(),selected_engine:info.selected_engine.clone(),title:info.title.clone(),
+  update_id:plan.intent.as_ref().and_then(|i|i.update_id.clone()),manual_intent:plan.intent.clone(),install})
 }
 pub(super) fn queued_plan(request:&crate::vault_queue::Request,id:&str)->Result<Option<Plan>,String>{
  let plan=queued_at(&directory(),request,id,&crate::storage::vault())?;if let Some(plan)=&plan{validate(plan)?;}Ok(plan)
@@ -214,7 +225,7 @@ pub(super) fn cleanup(stage:&Path,id:&str)->Result<(),String>{
  impl Drop for ChunkFixture{fn drop(&mut self){if self.root.parent()==Some(self.parent.as_path())&&no_links(&self.root).is_ok(){let _=fs::remove_dir_all(&self.root);}}}
  fn queue_fixture(f:&ChunkFixture)->(PathBuf,PathBuf,crate::vault_queue::Request,Plan){
   let base=f.root.join("Tasks");let vault=f.root.join("Vault");let id=digest(b"queue fixture package");
-  let request=crate::vault_queue::Request{asset_id:"fixture-asset".into(),artifact_id:"fixture-artifact".into(),selected_engine:"5.7".into(),title:"Queue fixture".into()};
+  let request=crate::vault_queue::Request{asset_id:"fixture-asset".into(),artifact_id:"fixture-artifact".into(),selected_engine:"5.7".into(),title:"Queue fixture".into(),install:None,update_id:None,manual_intent:None};
   let info=Package{id:id.clone(),asset_id:request.asset_id.clone(),artifact_id:request.artifact_id.clone(),selected_engine:request.selected_engine.clone(),title:request.title.clone(),kind:"Asset".into(),build_version:"fixture".into(),source:String::new(),engines:vec!["5.7".into()],bytes:0,download_bytes:0,files:0,path:vault.join(&id).to_string_lossy().into_owned(),hashes:BTreeMap::new()};
   (base,vault,request,Plan{info,intent:None,files:BTreeMap::new()})
  }
@@ -224,6 +235,14 @@ pub(super) fn cleanup(stage:&Path,id:&str)->Result<(),String>{
   let other=base.join(format!("{}.json",digest(b"other request")));fs::write(&other,b"other task metadata").unwrap();
   let restored=queued_at(&base,&request,&plan.info.id,&vault).unwrap().unwrap();assert_eq!(serde_json::to_vec(&restored).unwrap(),serde_json::to_vec(&plan).unwrap());
   forget_queued_at(&base,&request,&plan.info.id,&vault).unwrap();assert!(!owned(&base,&plan.info.id,"json").unwrap().exists());assert!(!owned(&base,&plan.info.id,"zlib").unwrap().exists());assert_eq!(fs::read(partial).unwrap(),b"downloaded prefix");assert_eq!(fs::read(other).unwrap(),b"other task metadata");
+ }
+ #[test]fn explicit_manual_resume_preserves_the_confirmed_destination_and_rejects_other_intents(){
+  let f=ChunkFixture::new();let(base,vault,mut request,mut plan)=queue_fixture(&f);
+  let intent=Intent{mode:"install".into(),project:f.root.join("Game.uproject").to_string_lossy().into(),project_name:"Game".into(),engine_version:"5.7".into(),update_id:None};
+  plan.intent=Some(intent.clone());save_at(&base,&plan).unwrap();request.manual_intent=Some(intent);
+  assert!(queued_at(&base,&request,&plan.info.id,&vault).unwrap().is_some());
+  request.manual_intent.as_mut().unwrap().project="Other.uproject".into();
+  assert!(queued_at(&base,&request,&plan.info.id,&vault).is_err());assert!(owned(&base,&plan.info.id,"zlib").unwrap().exists());
  }
  #[test]fn queued_resume_and_cancel_refuse_manual_intents_or_mismatched_scope_without_changing_metadata(){
   let f=ChunkFixture::new();let(base,vault,request,mut plan)=queue_fixture(&f);

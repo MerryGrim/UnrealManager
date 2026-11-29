@@ -1,5 +1,12 @@
 {
   "en": {
+    "Скачанные пакеты обновлений": "Downloaded update packages",
+    "После очистки ожидающее установки обновление можно скачать снова.": "After cleanup, you can download the pending update again.",
+    "Очищаем скачанные пакеты…": "Clearing downloaded packages…",
+    "Очистить скачанные пакеты": "Clear downloaded packages",
+    "Освобождено места": "Space freed",
+    "Пакетов для очистки нет.": "There are no packages to clear.",
+    "Не удалось очистить все пакеты обновлений.": "Could not clear all update packages.",
     "Обновления Unreal Manager": "Unreal Manager updates",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "Updates for the app itself. Engines and content are updated separately.",
     "Текущая версия": "Current version",
@@ -41,6 +48,13 @@
     "Предыдущее обновление не завершилось.": "The previous update did not complete."
   },
   "de": {
+    "Скачанные пакеты обновлений": "Heruntergeladene Updatepakete",
+    "После очистки ожидающее установки обновление можно скачать снова.": "Nach dem Bereinigen kannst du das ausstehende Update erneut herunterladen.",
+    "Очищаем скачанные пакеты…": "Heruntergeladene Pakete werden entfernt…",
+    "Очистить скачанные пакеты": "Heruntergeladene Pakete entfernen",
+    "Освобождено места": "Freigegebener Speicherplatz",
+    "Пакетов для очистки нет.": "Es gibt keine Pakete zum Entfernen.",
+    "Не удалось очистить все пакеты обновлений.": "Nicht alle Updatepakete konnten entfernt werden.",
     "Обновления Unreal Manager": "Unreal Manager aktualisieren",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "Updates für die App selbst. Engines und Inhalte werden separat aktualisiert.",
     "Текущая версия": "Aktuelle Version",
@@ -82,6 +96,13 @@
     "Предыдущее обновление не завершилось.": "Das vorherige Update wurde nicht abgeschlossen."
   },
   "it": {
+    "Скачанные пакеты обновлений": "Pacchetti di aggiornamento scaricati",
+    "После очистки ожидающее установки обновление можно скачать снова.": "Dopo la pulizia puoi scaricare di nuovo l’aggiornamento in attesa di installazione.",
+    "Очищаем скачанные пакеты…": "Rimozione dei pacchetti scaricati…",
+    "Очистить скачанные пакеты": "Rimuovi i pacchetti scaricati",
+    "Освобождено места": "Spazio liberato",
+    "Пакетов для очистки нет.": "Nessun pacchetto da rimuovere.",
+    "Не удалось очистить все пакеты обновлений.": "Impossibile rimuovere tutti i pacchetti di aggiornamento.",
     "Обновления Unreal Manager": "Aggiornamenti di Unreal Manager",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "Aggiornamenti dell’app. Motori e contenuti si aggiornano separatamente.",
     "Текущая версия": "Versione attuale",
@@ -123,6 +144,13 @@
     "Предыдущее обновление не завершилось.": "L’aggiornamento precedente non è stato completato."
   },
   "es": {
+    "Скачанные пакеты обновлений": "Paquetes de actualización descargados",
+    "После очистки ожидающее установки обновление можно скачать снова.": "Después de la limpieza, puedes volver a descargar la actualización pendiente.",
+    "Очищаем скачанные пакеты…": "Eliminando los paquetes descargados…",
+    "Очистить скачанные пакеты": "Eliminar paquetes descargados",
+    "Освобождено места": "Espacio liberado",
+    "Пакетов для очистки нет.": "No hay paquetes que eliminar.",
+    "Не удалось очистить все пакеты обновлений.": "No se pudieron eliminar todos los paquetes de actualización.",
     "Обновления Unreal Manager": "Actualizaciones de Unreal Manager",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "Actualizaciones de la aplicación. Los motores y el contenido se actualizan por separado.",
     "Текущая версия": "Versión actual",
@@ -164,6 +192,13 @@
     "Предыдущее обновление не завершилось.": "La actualización anterior no se completó."
   },
   "fr": {
+    "Скачанные пакеты обновлений": "Paquets de mise à jour téléchargés",
+    "После очистки ожидающее установки обновление можно скачать снова.": "Après le nettoyage, vous pourrez télécharger à nouveau la mise à jour en attente.",
+    "Очищаем скачанные пакеты…": "Suppression des paquets téléchargés…",
+    "Очистить скачанные пакеты": "Supprimer les paquets téléchargés",
+    "Освобождено места": "Espace libéré",
+    "Пакетов для очистки нет.": "Aucun paquet à supprimer.",
+    "Не удалось очистить все пакеты обновлений.": "Impossible de supprimer tous les paquets de mise à jour.",
     "Обновления Unreal Manager": "Mises à jour d’Unreal Manager",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "Mises à jour de l’application. Moteurs et contenus sont mis à jour séparément.",
     "Текущая версия": "Version actuelle",
@@ -205,6 +240,13 @@
     "Предыдущее обновление не завершилось.": "La mise à jour précédente ne s’est pas terminée."
   },
   "zh": {
+    "Скачанные пакеты обновлений": "已下载的更新包",
+    "После очистки ожидающее установки обновление можно скачать снова.": "清理后，你可以重新下载待安装的更新。",
+    "Очищаем скачанные пакеты…": "正在清理已下载的更新包…",
+    "Очистить скачанные пакеты": "清理已下载的更新包",
+    "Освобождено места": "已释放空间",
+    "Пакетов для очистки нет.": "没有可清理的更新包。",
+    "Не удалось очистить все пакеты обновлений.": "未能清理所有更新包。",
     "Обновления Unreal Manager": "Unreal Manager 更新",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "更新应用本身。引擎和内容单独更新。",
     "Текущая версия": "当前版本",
@@ -246,6 +288,13 @@
     "Предыдущее обновление не завершилось.": "上次更新未完成。"
   },
   "ja": {
+    "Скачанные пакеты обновлений": "ダウンロード済みの更新パッケージ",
+    "После очистки ожидающее установки обновление можно скачать снова.": "削除後も、インストール待ちの更新を再度ダウンロードできます。",
+    "Очищаем скачанные пакеты…": "ダウンロード済みパッケージを削除中…",
+    "Очистить скачанные пакеты": "ダウンロード済みパッケージを削除",
+    "Освобождено места": "解放された容量",
+    "Пакетов для очистки нет.": "削除できるパッケージはありません。",
+    "Не удалось очистить все пакеты обновлений.": "一部の更新パッケージを削除できませんでした。",
     "Обновления Unreal Manager": "Unreal Manager の更新",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "アプリ本体の更新です。エンジンとコンテンツは個別に更新します。",
     "Текущая версия": "現在のバージョン",
@@ -287,6 +336,13 @@
     "Предыдущее обновление не завершилось.": "前回の更新は完了しませんでした。"
   },
   "ko": {
+    "Скачанные пакеты обновлений": "다운로드한 업데이트 패키지",
+    "После очистки ожидающее установки обновление можно скачать снова.": "정리한 후 설치 대기 중인 업데이트를 다시 다운로드할 수 있습니다.",
+    "Очищаем скачанные пакеты…": "다운로드한 패키지 정리 중…",
+    "Очистить скачанные пакеты": "다운로드한 패키지 정리",
+    "Освобождено места": "확보한 공간",
+    "Пакетов для очистки нет.": "정리할 패키지가 없습니다.",
+    "Не удалось очистить все пакеты обновлений.": "일부 업데이트 패키지를 정리하지 못했습니다.",
     "Обновления Unreal Manager": "Unreal Manager 업데이트",
     "Обновление самого приложения. Движки и материалы обновляются отдельно.": "앱 자체를 업데이트합니다. 엔진과 콘텐츠는 별도로 업데이트됩니다.",
     "Текущая версия": "현재 버전",
