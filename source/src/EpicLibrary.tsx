@@ -1,12 +1,12 @@
 import {getPreference,setPreference} from './preferences';
-import {EpicAuthError} from './EpicAuthError';
+import {EpicAuthError, EPIC_THROTTLE_MESSAGE, epicThrottleSeconds} from './EpicAuthError';
 import { tr, getLocale } from './i18n';
 import { PageActions } from './PageActions';
 import { LibraryTile } from './LibraryTile';
 import { SearchField } from './SearchField';
 import {categoryKey,libraryTopics} from './fabCategories';
 import {isLibrarySort, sortLibraryItems, type LibrarySort} from './librarySorting';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { LogIn, RefreshCw, PackageOpen, X } from 'lucide-react';
 type Account = {
@@ -44,9 +44,23 @@ export function useEpic() {
     const [loginOpen, setLoginOpen] = useState(false);
     const [accountError, setAccountError] = useState('');
     const [accountBusy, setAccountBusy] = useState(false);
-    useEffect(() => { let active = true; invoke<Account>('epic_status').then(a => { if (active)
-        setAccount(a); }).catch(e => { if (active)
-        setAccountError(String(e)); }); return () => { active = false; }; }, []);
+    const [retryAt, setRetryAt] = useState(0);
+    const handleThrottle = useCallback((error: unknown) => {
+        const seconds = epicThrottleSeconds(error);
+        if (!seconds) return false;
+        const deadline = performance.now() + seconds * 1000;
+        setRetryAt(previous => Math.max(previous, deadline));
+        return true;
+    }, []);
+    useEffect(() => {
+        let active = true;
+        invoke<Account>('epic_status').then(value => {
+            if (active) setAccount(value);
+        }).catch(error => {
+            if (active) setAccountError(handleThrottle(error) ? EPIC_THROTTLE_MESSAGE : String(error));
+        });
+        return () => { active = false; };
+    }, [handleThrottle]);
     const openLogin = () => { setAccountError(''); setLoginOpen(true); };
     const logout = async () => {
         setAccountBusy(true);
@@ -63,45 +77,89 @@ export function useEpic() {
         }
     };
     return { account, accountError, accountBusy, openLogin, logout,
-        dialog: loginOpen ? <LoginDialog onClose={() => setLoginOpen(false)} onSuccess={a => { setAccount(a); setLoginOpen(false); }}/> : null };
+        dialog: loginOpen ? <LoginDialog retryAt={retryAt} handleThrottle={handleThrottle} onClose={() => setLoginOpen(false)} onSuccess={a => { setAccount(a); setLoginOpen(false); }}/> : null };
 }
-function LoginDialog({ onClose, onSuccess }: {
+function LoginDialog({ onClose, onSuccess, retryAt, handleThrottle }: {
     onClose: () => void;
     onSuccess: (a: Account) => void;
+    retryAt: number;
+    handleThrottle: (error: unknown) => boolean;
 }) {
     const [remember, setRemember] = useState(true);
-    const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const signingIn = useRef(false);
+    const reloading = useRef(false);
+    const [remaining, setRemaining] = useState(0);
+    const coolingDown = retryAt > performance.now();
+    useEffect(() => {
+        let timer: number | undefined;
+        const update = () => {
+            const milliseconds = retryAt - performance.now();
+            setRemaining(Math.max(0, Math.ceil(milliseconds / 1000)));
+            if (milliseconds > 0) timer = window.setTimeout(update, Math.min(1000, milliseconds));
+        };
+        update();
+        return () => window.clearTimeout(timer);
+    }, [retryAt]);
+
+    const reportError = (error: unknown) => {
+        setError(handleThrottle(error) ? EPIC_THROTTLE_MESSAGE : String(error));
+    };
     const begin = async () => {
+        if (signingIn.current || retryAt > performance.now()) return;
+        signingIn.current = true;
         setError('');
         setBusy(true);
         try {
             onSuccess(await invoke<Account>('epic_begin_login', { remember }));
         }
         catch (e) {
-            setError(String(e));
+            reportError(e);
         }
         finally {
+            signingIn.current = false;
             setBusy(false);
         }
     };
+
     const cancel = async () => {
         try {
             await invoke('epic_cancel_login');
         }
         catch (e) {
-            setError(String(e));
+            reportError(e);
+        }
+    };
+    const reload = async () => {
+        if (!signingIn.current || reloading.current || retryAt > performance.now()) return;
+        reloading.current = true;
+        setError('');
+        try {
+            await invoke('epic_reload_login');
+        }
+        catch (e) {
+            reportError(e);
+        }
+        finally {
+            reloading.current = false;
         }
     };
     return <div className="modal-backdrop"><section className="login-dialog" role="dialog" aria-modal="true" aria-labelledby="login-title">
     <div className="section-head"><h2 id="login-title">{tr("Вход в Epic Games")}</h2><button aria-label={tr("Закрыть вход")} disabled={busy} onClick={onClose}><X size={18}/></button></div>
-    <p>{tr("Откроется отдельное окно официального сайта Epic Games. Войдите в свой аккаунт — после подтверждения менеджер подключит библиотеку автоматически.")}</p>
+    <p>{tr("Страница входа Epic Games откроется в окне Unreal Manager. После входа библиотека подключится автоматически.")}</p>
     <label className="remember"><input type="checkbox" checked={remember} disabled={busy} onChange={e => setRemember(e.target.checked)}/>{tr(" Запомнить вход на этом компьютере")}</label>
     <p className="muted">{tr("Пароль и код подтверждения вводятся только на сайте Epic. Сохранённый сеанс защищён Windows.")}</p>
-    {tr(busy && <div className="library-loading" role="status"><RefreshCw className="loading-spinner" size={24}/><div><strong>{tr("Ожидаем вход в Epic Games…")}</strong><p>{tr("Завершите вход в открывшемся окне. Копировать коды не нужно.")}</p></div></div>)}
-    <EpicAuthError error={error}/>
-    <div className="dialog-actions"><button className="primary" onClick={begin} disabled={busy}><LogIn size={17}/>{tr(busy ? 'Выполняется вход…' : 'Войти через Epic Games')}</button>
-    {tr(busy && <button onClick={cancel}>{tr("Отменить вход")}</button>)}</div>
+    {busy && <div className="library-loading" role="status"><RefreshCw className="loading-spinner" size={24}/><strong>{tr("Ожидаем вход в Epic Games…")}</strong></div>}
+    <EpicAuthError error={coolingDown ? EPIC_THROTTLE_MESSAGE : error}/>
+    {coolingDown && remaining > 0 && <p className="muted">{tr(`До следующей попытки в Unreal Manager осталось ${remaining} с.`)}</p>}
+    <div className="dialog-actions">
+        <button className="primary" onClick={begin} disabled={busy || coolingDown}><LogIn size={17}/>{tr(busy ? 'Выполняется вход…' : 'Войти через Epic Games')}</button>
+        {busy && <>
+            <button disabled={coolingDown} onClick={reload}>{tr("Перезагрузить окно Epic")}</button>
+            <button onClick={cancel}>{tr("Отменить вход")}</button>
+        </>}
+    </div>
   </section></div>;
 }
 const coverMemory = new Map<string, string>();

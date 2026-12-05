@@ -1,5 +1,11 @@
 # Change notes
 
+## 0.9.19
+
+- Sign in to Epic Games in an Unreal Manager window. Reload the page or cancel
+  the attempt from the sign-in dialog.
+- If Epic rate-limits sign-in, a countdown shows when you can retry manually.
+
 ## 0.9.18
 
 - Clear search queries with **×** in Fab Library, Plugins and About → Licenses.

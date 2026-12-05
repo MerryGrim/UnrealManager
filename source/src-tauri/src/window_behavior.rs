@@ -33,7 +33,7 @@ pub async fn window_close_action(app:tauri::AppHandle,action:String,remember:boo
     else {
         if EXITING.swap(true,Ordering::SeqCst){return Ok(());}
         crate::vault_queue::stop_dispatch(&app);
-        let _=crate::epic_login::epic_cancel_login(app.clone());
+        let _=crate::epic_login::epic_cancel_login();
         crate::epic_redeem_batch::stop_for_shutdown();
         stop_operations(&app.state::<crate::engine::EngineState>(),&app.state::<crate::vault::VaultState>()).await;
         app.exit(0);
@@ -50,7 +50,7 @@ pub(crate) async fn prepare_update(app:&tauri::AppHandle)->Result<(),String> {
     if EXITING.swap(true,Ordering::SeqCst) { return Err("Программа уже завершает работу.".into()); }
     crate::vault_queue::stop_dispatch(app);
     let stop=async {
-        crate::epic_login::epic_cancel_login(app.clone())?;
+        crate::epic_login::epic_cancel_login()?;
         crate::epic_redeem_batch::stop_for_shutdown();
         stop_operations(&app.state::<crate::engine::EngineState>(),&app.state::<crate::vault::VaultState>()).await;
         Ok::<(),String>(())

@@ -1,4 +1,4 @@
-use egs_api::{EpicGames, api::types::account::UserData};
+use egs_api::{EpicGames, api::{error::EpicAPIError, types::account::UserData}};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, path::PathBuf, time::Duration};
 
@@ -13,8 +13,12 @@ fn api_failure(error: egs_api::api::error::EpicAPIError, fallback: &str) -> Stri
     }
 }
 
-// Login resets the shared website profile. Reserve it before either flow can
-// await so a pending login cannot replace cookies underneath redemption.
+fn authentication_throttled(reply: &Result<bool, EpicAPIError>, details: &UserData) -> bool {
+    details.error_code.as_deref() == Some(super::epic_login::EPIC_THROTTLED)
+        || matches!(reply, Err(EpicAPIError::HttpError { status, .. }) if *status == reqwest::StatusCode::TOO_MANY_REQUESTS)
+}
+
+// Keep one interactive Epic flow active while the app signs in or redeems.
 static WEB_FLOW:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
 pub(crate) struct WebFlowGuard(());
 impl Drop for WebFlowGuard {
@@ -136,12 +140,32 @@ async fn ensure(app: &tauri::AppHandle, session: &mut Session) -> Result<bool, S
     let _update_operation=crate::app_updates::operation()?;
     load(app, session)?;
     if session.api.is_logged_in() { return Ok(true); }
-    if session.api.user_details().refresh_token().is_none() { return Ok(false); }
-    let result = tokio::time::timeout(Duration::from_secs(40), session.api.try_login()).await
-        .map_err(|_| "Epic не ответил вовремя. Повторите попытку")?
-        .map_err(|error| api_failure(error, "Не удалось восстановить вход Epic. Проверьте сеть или войдите заново"))?;
-    if result { save(app, session)?; }
-    Ok(result)
+    let mut details = session.api.user_details();
+    if details.refresh_token().is_none() { return Ok(false); }
+    super::epic_login::check_cooldown()?;
+    // The SDK merges fields into the prior session, including error codes.
+    // Isolate a refresh so a refusal cannot replace saved account data or be
+    // mistaken for a later successful response.
+    details.set_access_token(None);
+    details.expires_at = None;
+    details.error_code = None;
+    details.error_message = None;
+    let mut refreshed = EpicGames::new();
+    refreshed.set_user_details(details);
+    let reply = tokio::time::timeout(Duration::from_secs(40), refreshed.try_login()).await
+        .map_err(|_| "Epic не ответил вовремя. Повторите попытку")?;
+    let details = refreshed.user_details();
+    if authentication_throttled(&reply, &details) {
+        return Err(super::epic_login::mark_throttled());
+    }
+    let ok = reply.map_err(|error| api_failure(error, "Не удалось восстановить вход Epic. Проверьте сеть или войдите заново"))?;
+    if !ok { return Ok(false); }
+    if !valid_login_details(&details, chrono::Utc::now()) {
+        return Err("Не удалось восстановить вход Epic. Проверьте сеть или войдите заново".into());
+    }
+    session.api = refreshed;
+    save(app, session)?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -155,35 +179,35 @@ pub async fn epic_status(app: tauri::AppHandle, state: tauri::State<'_, EpicStat
 pub async fn epic_begin_login(app: tauri::AppHandle, state: tauri::State<'_, EpicState>, remember: bool) -> Result<AccountStatus, String> {
     if super::epic_redeem::is_open(){return Err("Сначала закройте окно Epic Games".into());}
     let _web_flow=reserve_web_flow()?;
-    let code = super::epic_login::authorize(&app, remember).await?;
+    let code = super::epic_login::authorize(&app).await?;
     epic_complete_login(app, state, code, remember).await
 }
 
-pub(crate) fn parse_code(value: &str) -> Result<String, String> {
-    if value.len() > 8192 { return Err("Слишком длинный код входа".into()); }
-    let input = value.trim();
-    let code = if input.starts_with('{') {
-        let json: serde_json::Value = serde_json::from_str(input).map_err(|_| "Некорректный ответ Epic")?;
-        json.get("authorizationCode").and_then(|v| v.as_str()).ok_or("В ответе Epic нет authorizationCode")?.to_string()
-    } else { input.trim_matches('"').to_string() };
-    if !(16..=512).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        return Err("Epic вернул некорректный результат входа".into());
-    }
-    Ok(code)
+fn valid_login_details(details: &UserData, now: chrono::DateTime<chrono::Utc>) -> bool {
+    details.error_code.as_deref().is_none_or(str::is_empty)
+        && details.expires_at.is_some_and(|expiry| expiry > now)
+        && details.access_token().is_some_and(|token| !token.trim().is_empty())
+        && details.account_id.as_ref().is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-pub async fn epic_complete_login(app: tauri::AppHandle, state: tauri::State<'_, EpicState>, code: String, remember: bool) -> Result<AccountStatus, String> {
+async fn epic_complete_login(app: tauri::AppHandle, state: tauri::State<'_, EpicState>, code: String, remember: bool) -> Result<AccountStatus, String> {
     let _update_operation=crate::app_updates::operation()?;
-    let code = parse_code(&code)?;
     let mut session = state.0.lock().await;
     if super::epic_redeem::is_open(){return Err("Сначала закройте окно Epic Games".into());}
+    super::epic_login::check_cooldown()?;
     let mut next = Session { api: EpicGames::new(), loaded: true, remember, library: Vec::new() };
-    let success = tokio::time::timeout(Duration::from_secs(40), next.api.try_auth_code(None, Some(code))).await
-        .map_err(|_| "Epic не ответил вовремя. Повторите вход")?
-        .map_err(|_| "Epic отклонил вход или недоступен. Повторите вход")?;
-    if !success { return Err("Epic не подтвердил вход. Повторите попытку".into()); }
+    let reply = tokio::time::timeout(Duration::from_secs(40), next.api.try_auth_code(None, Some(code))).await
+        .map_err(|_| "Epic не ответил вовремя. Повторите вход")?;
+    let details = next.api.user_details();
+    if authentication_throttled(&reply, &details) {
+        return Err(super::epic_login::mark_throttled());
+    }
+    let success = reply.map_err(|_| "Epic отклонил вход или недоступен. Повторите вход")?;
+    if !success || !valid_login_details(&details, chrono::Utc::now()) {
+        return Err("Epic не подтвердил вход. Повторите попытку".into());
+    }
     if remember { save(&app, &next)?; } else { forget(&app)?; }
-    let display_name = next.api.user_details().display_name;
+    let display_name = details.display_name;
     super::epic_redeem_batch::clear_rejected_exports();
     *session = next;
     Ok(AccountStatus { signed_in: true, display_name })
@@ -584,11 +608,28 @@ mod tests {
         assert_eq!(request_web_exchange(&exchange_client().unwrap(),&url,"synthetic-access-token").await.unwrap_err(),WEB_EXCHANGE_ERROR);
         assert!(!server.join().unwrap(),"A redirected request was sent");
     }
-    #[test] fn code_formats_and_rejections() {
-        assert_eq!(parse_code("{\"authorizationCode\":\"abcdefghijklmnop\"}").unwrap(), "abcdefghijklmnop");
-        assert!(parse_code("{\"error\":\"no code\"}").is_err());
-        assert!(parse_code("https://example.com/token").is_err());
-        assert!(parse_code("password").is_err());
+    #[test]
+    fn a_code_exchange_cannot_replace_the_saved_account_with_an_empty_response() {
+        let now = chrono::Utc::now();
+        let mut details = UserData::new();
+        assert!(!valid_login_details(&details, now));
+        details.set_access_token(Some("synthetic-fixture-token".into()));
+        details.expires_at = Some(now + chrono::Duration::minutes(5));
+        assert!(!valid_login_details(&details, now));
+        details.account_id = Some("a".repeat(32));
+        assert!(valid_login_details(&details, now));
+        assert!(!valid_login_details(&details, now + chrono::Duration::minutes(6)));
+        details.error_code = Some("synthetic-epic-refusal".into());
+        assert!(!valid_login_details(&details, now));
+    }
+    #[test]
+    fn authentication_detects_service_throttling_even_when_the_sdk_reports_success() {
+        let refusal: UserData = serde_json::from_str(r#"{"errorCode":"errors.com.epicgames.common.throttled","message":"fixture","metadata":{}}"#).unwrap();
+        assert!(authentication_throttled(&Ok(true), &refusal));
+        let unrelated = Err(EpicAPIError::APIError("synthetic text saying throttled".into()));
+        assert!(!authentication_throttled(&unrelated, &UserData::new()));
+        let response = Err(EpicAPIError::HttpError { status: reqwest::StatusCode::TOO_MANY_REQUESTS, body: "fixture".into() });
+        assert!(authentication_throttled(&response, &UserData::new()));
     }
     #[test] fn library_mapping_and_validation() {
         let item = normalize(&serde_json::json!({"assetId":"x","title":"Example","distributionMethod":"ENGINE_PLUGIN","categories":null,"projectVersions":[{"engineVersions":["5.8","5.7"]},{"engineVersions":["5.8"]}]})).unwrap();
