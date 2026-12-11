@@ -44,7 +44,7 @@ const {chromium}=require('./test-env.cjs').playwright;
   await page.getByRole('combobox',{name:'Тип материала'}).selectOption('Asset');assert.equal(await page.locator('.fab-tile').count(),2);
   await page.getByRole('combobox',{name:'Версия Unreal Engine'}).selectOption('5.8');assert.equal(await page.locator('.fab-tile').count(),1);
   await page.getByRole('checkbox',{name:/Показать только скачанное/}).check();assert.equal(await page.locator('.fab-tile').count(),1);
-  const search=page.getByRole('textbox',{name:'Поиск в Fab'});
+  const search=page.getByRole('textbox',{name:'Поиск в библиотеке'});
   const clear=page.getByRole('button',{name:'Очистить поиск',exact:true});
   assert.equal(await page.locator('.search-field-clear').count(),0,'The empty library search has no clear button');
   await search.fill('absent');

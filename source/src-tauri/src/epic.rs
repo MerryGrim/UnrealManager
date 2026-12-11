@@ -45,21 +45,23 @@ pub struct AccountStatus { signed_in: bool, display_name: Option<String> }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
 pub struct LibraryItem {
-    pub(crate) id: String, pub(crate) title: String, pub(crate) kind: String, engine_versions: Vec<String>,
+    pub(crate) id: String, pub(crate) title: String, pub(crate) kind: String, pub(crate) engine_versions: Vec<String>,
     #[serde(default)]
     pub(crate) catalog_kind: String,
-    categories: Vec<String>, source: String,
+    pub(crate) categories: Vec<String>, pub(crate) source: String,
     pub(crate) namespace: String, pub(crate) versions: Vec<AssetVersion>,
     #[serde(default)]
-    cover: Option<String>,
+    pub(crate) cover: Option<String>,
     #[serde(default)]
-    description: String,
+    pub(crate) description: String,
     #[serde(default)]
     pub(crate) info_version: u8,
     #[serde(default)]
     pub(crate) images: Vec<String>,
     #[serde(default)]
     pub(crate) listing_url: String,
+    #[serde(default)]
+    pub(crate) legacy_vault: bool,
 }
 impl LibraryItem {
     pub(crate) fn declared_kind(&self) -> &str {
@@ -78,7 +80,16 @@ impl LibraryItem {
 pub struct AssetVersion { pub(crate) artifact_id: String, pub(crate) engines: Vec<String>, pub(crate) platforms: Vec<String> }
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
-pub struct Library { items: Vec<LibraryItem>, scope: &'static str, #[serde(skip_serializing_if="Option::is_none")] type_stats:Option<crate::fab_types::Stats> }
+pub struct Library {
+    items: Vec<LibraryItem>,
+    scope: &'static str,
+    #[serde(skip_serializing_if="Option::is_none")]
+    type_stats: Option<crate::fab_types::Stats>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    legacy_vault_warning: Option<&'static str>,
+}
+
+const LEGACY_VAULT_WARNING: &str = "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.";
 
 fn secret_path(_app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(crate::storage::root().join("Account/epic-session.dpapi"))
@@ -287,6 +298,7 @@ fn normalize(value: &serde_json::Value) -> Result<LibraryItem, String> {
     let kind = declared_library_kind(value["distributionMethod"].as_str().unwrap_or(""));
     Ok(LibraryItem { id: id.to_string(), title: title.to_string(), kind: kind.into(), catalog_kind: kind.into(), engine_versions: versions.into_iter().collect(), categories,
         source: value["source"].as_str().unwrap_or("Fab").to_string(),
+        legacy_vault: false,
         namespace: value["assetNamespace"].as_str().unwrap_or("").to_string(),
         description: value["description"].as_str().unwrap_or("").to_string(),
         info_version: LIBRARY_INFO_VERSION,
@@ -322,7 +334,9 @@ pub async fn fab_library(app: tauri::AppHandle, state: tauri::State<'_, EpicStat
         .user_agent(concat!("UnrealManager/",env!("CARGO_PKG_VERSION")))
         .build().map_err(|_| "Не удалось создать сетевое соединение")?;
     let endpoint = format!("https://www.fab.com/e/accounts/{account}/ue/library");
-    if let Ok(Some(cache))=super::fab_cache::read(account) { merge_content_kinds(&mut known,cache.manifest_kinds); }
+    let previous = super::fab_cache::read(account).ok().flatten();
+    if let Some(cache) = &previous { merge_content_kinds(&mut known, cache.manifest_kinds.clone()); }
+    let mut launcher = session.api.clone();
     let mut page_count=0;
     let mut library = fetch_library(&client, &endpoint, token, |pages, items| {
         page_count=pages;
@@ -335,11 +349,28 @@ pub async fn fab_library(app: tauri::AppHandle, state: tauri::State<'_, EpicStat
     let stats=crate::fab_types::enrich(&client,token,account,&mut library.items,|done,total,unresolved|{
         let _=on_progress.send(LibraryProgress {pages:page_count,items:count,phase:Some("types"),done:Some(done),total:Some(total),unresolved:Some(unresolved)});
     }).await;
+    let _ = on_progress.send(LibraryProgress { pages: page_count, items: count, phase: Some("legacy"), done: None, total: None, unresolved: None });
+    match crate::legacy_vault::fetch(&mut launcher, &client, token, &library.items, |done, total| {
+        let _ = on_progress.send(LibraryProgress { pages: page_count, items: count, phase: Some("legacy"), done: Some(done), total: Some(total), unresolved: None });
+    }).await {
+        Ok(legacy) => {
+            if !legacy.complete { library.legacy_vault_warning = Some(LEGACY_VAULT_WARNING); }
+            library.items.extend(legacy.items);
+        }
+        Err(_) => {
+            library.legacy_vault_warning = Some(LEGACY_VAULT_WARNING);
+            if let Some(cache) = previous {
+                let fab_ids: BTreeSet<_> = library.items.iter().map(|item| item.id.clone()).collect();
+                library.items.extend(cache.items.into_iter().filter(|item| item.legacy_vault && !fab_ids.contains(&item.id)));
+            }
+        }
+    }
+    library.items.sort_by_cached_key(|item| item.title.to_lowercase());
     apply_known_content_kinds(&mut library.items,&known);
     let mut session=state.0.lock().await;
     if session.api.user_details().account_id.as_deref()!=Some(account) {return Err(AUTH_REQUIRED.into());}
     // Cache failure must not discard a successfully synchronized library.
-    let _ = super::fab_cache::save(account, &library.items);
+    let _ = super::fab_cache::save(account, &library.items, library.legacy_vault_warning);
     session.library = library.items.clone();
     library.type_stats=Some(stats);
     Ok(library)
@@ -387,6 +418,10 @@ pub(crate) async fn download_manifest_bound(app: &tauri::AppHandle, state: &Epic
     if !ensure(app, &mut session).await? { return Err("Сначала войдите в Epic".into()); }
     let item = session.library.iter().find(|i| i.id == id && i.versions.iter().any(|v| v.artifact_id == artifact))
         .cloned().ok_or("Обновите библиотеку и выберите доступную версию материала")?;
+    if item.legacy_vault {
+        let manifest = legacy_download_manifest(&mut session.api, &item, artifact).await?;
+        return Ok((item, manifest));
+    }
     let infos = tokio::time::timeout(Duration::from_secs(45), session.api.fab_asset_manifest(artifact, &item.namespace, &item.id, Some("Windows")))
         .await.map_err(|_| "Fab не ответил вовремя")?.map_err(|error| api_failure(error, "Fab не предоставил файлы выбранной версии"))?;
     for info in infos {
@@ -397,6 +432,83 @@ pub(crate) async fn download_manifest_bound(app: &tauri::AppHandle, state: &Epic
         }
     }
     Err("Не удалось получить описание файлов. Повторите позже".into())
+}
+
+fn launcher_cdn(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port_or_known_default() == Some(443)
+        && url.host_str().is_some_and(|host| {
+            host.ends_with(".epicgamescdn.com")
+                || matches!(host, "egdownload.fastly-edge.com" | "epicgames-download1.akamaized.net"
+                    | "download.epicgames.com" | "download2.epicgames.com" | "download3.epicgames.com"
+                    | "download4.epicgames.com")
+        })
+}
+
+async fn fetch_legacy_manifest_bytes(client: &reqwest::Client, url: reqwest::Url) -> Option<Vec<u8>> {
+    const LIMIT: usize = 128 * 1024 * 1024;
+    let mut response = client.get(url).send().await.ok()?;
+    if !response.status().is_success() || response.content_length().is_some_and(|size| size > LIMIT as u64) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > LIMIT { return None; }
+        bytes.extend_from_slice(&chunk);
+    }
+    Some(bytes)
+}
+
+async fn legacy_download_manifest(
+    api: &mut EpicGames,
+    item: &LibraryItem,
+    artifact: &str,
+) -> Result<egs_api::api::types::download_manifest::DownloadManifest, String> {
+    let path_component = |value: &str| matches!(value.len(), 1..=256) && !matches!(value, "." | "..")
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if item.namespace != "ue" || !path_component(&item.id) || !path_component(artifact) {
+        return Err("Некорректный идентификатор пакета Epic".into());
+    }
+    let lookup = api.try_asset_manifest(
+        Some("Windows".into()),
+        Some("Live".into()),
+        Some(item.namespace.clone()),
+        Some(item.id.clone()),
+        Some(artifact.into()),
+    );
+    let response = tokio::time::timeout(Duration::from_secs(45), lookup).await
+        .map_err(|_| "Epic не ответил вовремя")?
+        .map_err(|error| api_failure(error, "Epic не предоставил файлы выбранного пакета"))?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(25))
+        .redirect(reqwest::redirect::Policy::none())
+        .build().map_err(|_| "Не удалось создать сетевое соединение")?;
+    use sha1::{Digest, Sha1};
+    for element in response.elements {
+        if element.app_name != artifact || !matches!(element.label_name.as_str(), "Live" | "Live-Windows")
+            || element.hash.len() != 40 || !element.hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        for source in element.manifests.into_iter().filter(|source| launcher_cdn(&source.uri)) {
+            let mut signed = source.uri.clone();
+            for pair in source.query_params {
+                signed.query_pairs_mut().append_pair(&pair.name, &pair.value);
+            }
+            let Some(raw) = fetch_legacy_manifest_bytes(&client, signed).await else { continue; };
+            if !format!("{:x}", Sha1::digest(&raw)).eq_ignore_ascii_case(&element.hash) { continue; }
+            let Ok(mut manifest) = crate::engine::parse_vault_manifest(&raw) else { continue; };
+            if manifest.app_name_string != artifact || manifest.build_version_string != element.build_version { continue; }
+            let Ok(mut base) = source.uri.join(".") else { continue; };
+            base.set_query(None);
+            base.set_fragment(None);
+            manifest.custom_fields.get_or_insert_with(Default::default)
+                .insert("SourceURL".into(), base.as_str().trim_end_matches('/').into());
+            return Ok(manifest);
+        }
+    }
+    Err("Не удалось получить проверенный манифест пакета Epic".into())
 }
 
 #[derive(Clone, Serialize)]
@@ -431,7 +543,7 @@ async fn fetch_library(client: &reqwest::Client, endpoint: &str, token: &str, mu
         };
         progress(page_index + 1, items.len());
         match &cursor {
-            None => { items.sort_by_key(|i| i.title.to_lowercase()); return Ok(Library { items, scope: "unreal-engine",type_stats:None }); }
+            None => { items.sort_by_key(|i| i.title.to_lowercase()); return Ok(Library { items, scope: "unreal-engine",type_stats:None,legacy_vault_warning:None }); }
             Some(c) if !seen_cursors.insert(c.clone()) => return Err("Fab повторил страницу. Частичный список не сохранён".into()),
             _ => (),
         }
@@ -888,6 +1000,6 @@ pub(crate) async fn fab_plugin_package(app:&tauri::AppHandle,state:&EpicState,ve
  let (raw,base,catalog_id)=engine_manifest(app,state,&artifact).await?;
  let mut manifest=crate::engine::parse(&raw)?;
  manifest.custom_fields.get_or_insert_with(Default::default).insert("SourceURL".into(),base.trim_end_matches('/').into());
- let item=LibraryItem{id:catalog_id.ok_or("Нет идентификатора Fab")?,title:"Fab UE Plugin".into(),kind:"Plugin".into(),catalog_kind:"Plugin".into(),engine_versions:vec![format!("UE_{version}")],categories:vec![],source:"Epic Games Launcher".into(),namespace:"ue".into(),versions:vec![AssetVersion{artifact_id:artifact,engines:vec![format!("UE_{version}")],platforms:vec!["Windows".into()]}],cover:None,description:String::new(),info_version:LIBRARY_INFO_VERSION,images:vec![],listing_url:String::new()};
+ let item=LibraryItem{id:catalog_id.ok_or("Нет идентификатора Fab")?,title:"Fab UE Plugin".into(),kind:"Plugin".into(),catalog_kind:"Plugin".into(),engine_versions:vec![format!("UE_{version}")],categories:vec![],source:"Epic Games Launcher".into(),namespace:"ue".into(),versions:vec![AssetVersion{artifact_id:artifact,engines:vec![format!("UE_{version}")],platforms:vec!["Windows".into()]}],cover:None,description:String::new(),info_version:LIBRARY_INFO_VERSION,images:vec![],listing_url:String::new(),legacy_vault:false};
  Ok((item,manifest))
 }

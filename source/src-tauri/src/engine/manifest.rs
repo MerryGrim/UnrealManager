@@ -104,7 +104,7 @@ pub(super) fn identity(raw: &[u8]) -> Result<(String, String), String> {
 }
 /// Read only file names for legacy library classification, with tighter limits
 /// than an engine installation. Chunk tables and file payloads are never parsed.
-fn json_package_filenames(raw:&[u8])->Result<Vec<String>,String>{
+pub(super) fn json_package_filenames(raw:&[u8])->Result<Vec<String>,String>{
     #[derive(serde::Deserialize)]
     #[serde(rename_all="PascalCase")]
     struct File {filename:String,#[serde(default)] symlink_target:String}

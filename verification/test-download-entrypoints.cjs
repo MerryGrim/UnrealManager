@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
 const env = require('./test-env.cjs');
+const marketplaceWarning = 'Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.';
+const marketplaceId = 'legacy-vault-office';
+const marketplaceArtifact = 'LegacyOffice-426';
 
 const events = `export async function listen(name,fn) {window.listeners[name]=fn;return ()=>delete window.listeners[name];}`;
 const native = `
@@ -13,7 +16,20 @@ export async function invoke(name,args){
  case 'vault_list':return [...window.packages];
  case 'vault_resume_tasks':return [window.task];
  case 'vault_storage_get':return {vaultPath:'X:/Vault'};
- case 'fab_library':case 'fab_cached_library': return {items:window.catalogue};
+ case 'fab_cached_library': return {items:window.catalogue,cachedAt:1,stale:false,legacyVaultWarning:window.marketplaceWarning};
+ case 'fab_library': {
+  if (window.holdMarketplaceSync) {
+   args.onProgress.onmessage({phase:'legacy',pages:1,items:window.catalogue.length,done:1,total:3});
+   await new Promise(resolve=>window.finishMarketplaceSync=resolve);
+   window.marketplaceWarning=${JSON.stringify(marketplaceWarning)};
+   return {items:window.catalogue,legacyVaultWarning:window.marketplaceWarning};
+  }
+  return {items:window.catalogue};
+ }
+ case 'fab_details': {
+  if (args.id!==${JSON.stringify(marketplaceId)}) throw Error('Unexpected detail item');
+  return {id:args.id,description:'Fixture description from the Epic catalogue',author:'Fixture publisher',images:[],url:null,cachedAt:1,notice:''};
+ }
  case 'vault_check_update':{
   const latestId=window.latest[args.id]||args.id;
   return {currentId:args.id,latestId,status:args.id===latestId?'current':window.packages.some(p=>p.id===latestId)?'downloaded':'available',changed:1,added:0,removed:0,downloadBytes:100};
@@ -45,7 +61,7 @@ import {createRoot} from 'react-dom/client';
 import {useVault} from './src/Vault';
 import {UpdatesView} from './src/UpdatesView';
 import {PluginsView} from './src/PluginsView';
-import {LibraryTile} from './src/LibraryTile';
+import {FabLibrary} from './src/EpicLibrary';
 import {PageActionsTarget} from './src/PageActions';
 function Harness(){
  const v=useVault([{name:'Game',path:'X:/Project/Game.uproject',engineAssociation:'5.7'}],()=>{});
@@ -54,7 +70,7 @@ function Harness(){
  <PageActionsTarget.Provider value={document.getElementById('actions')}>
  <div hidden={tab!=='updates'}><UpdatesView items={v.items} account={{signedIn:true,displayName:'Fixture'}} busy={v.busy} onDownload={v.openUpdate} transfers={v.updateTransfers} queueItems={v.queue.items} onCount={()=>{}} onProjectUpdate={v.openProjectUpdate}/></div>
  {tab==='plugins'&&<PluginsView items={v.items} busy={v.busy} onInstall={v.openInstall} onLibrary={()=>setTab('library')} onRefresh={v.refresh} onDownload={i=>v.select(i,false,true)} onUpdate={v.openProjectUpdate} transfers={v.updateTransfers} downloadProgress={v.tileProgress}/>}
- {tab==='library'&&window.catalogue.map(item=><LibraryTile key={item.id} item={item} onOpen={v.select} busy={v.busy} downloaded={false} onVaultChanged={v.refresh}/>)}
+ {tab==='library'&&<FabLibrary account={{signedIn:true,displayName:'Fixture'}} onLogin={()=>{}} onDownload={v.select} downloadBusy={v.busy} downloadProgress={v.tileProgress} pendingProgress={v.pendingProgress} refreshSignal={0} downloaded={v.items} onVaultChanged={v.refresh}/>}
  {tab==='downloads'&&v.view}{v.dialog}</PageActionsTarget.Provider></>;
 }
 createRoot(document.getElementById('root')).render(<Harness/>);`;
@@ -71,7 +87,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.route('http://um-queue.test/',route=>route.fulfill({contentType:'text/html',body:'<html><head><meta charset="utf-8"></head><body><div id="actions"></div><div id="root"></div></body></html>'}));
   await page.goto('http://um-queue.test/');
-  await page.evaluate(()=>{
+  await page.evaluate(({marketplaceId,marketplaceArtifact})=>{
    window.calls=[];window.listeners={};window.holdFirst=true;
    window.queue={revision:0,paused:false,activeId:null,items:[],completed:null};
    window.emitQueue=(completed=null)=>{
@@ -82,9 +98,13 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
    window.catalogue=['a','b','c','d','e','f'].map((id,index)=>({id,title:['First','Second','Plugin','Asset','Project','Retry'][index],kind:index===2?'Plugin':index===4?'Project':'Asset',categories:[],source:'Fab',engineVersions:['5.8'],versions:[{artifactId:'artifact-'+id,engines:['5.8'],platforms:['Windows']}]}));
    window.catalogue[2].versions.push({artifactId:'older-c',engines:['5.7'],platforms:['Windows']});
    window.packages=window.catalogue.map(item=>({id:'old-'+item.id,assetId:item.id,title:item.title,kind:item.kind,engines:['5.8'],artifactId:'artifact-'+item.id,selectedEngine:'5.8',bytes:100,downloadBytes:100,files:1,path:'X:/Vault/old-'+item.id}));
+   window.catalogue.push(
+    {id:marketplaceId,title:'Vault Office',kind:'Asset',categories:[],source:'UE Marketplace',legacyVault:true,engineVersions:['UE_4.26'],versions:[{artifactId:marketplaceArtifact,engines:['UE_4.26'],platforms:['Windows']}]},
+    {id:'fab-office',title:'Fab Office',kind:'Asset',categories:[],source:'Fab',engineVersions:['4.26'],versions:[{artifactId:'fab-office-426',engines:['4.26'],platforms:['Windows']}]}
+   );
    window.latest=Object.fromEntries(window.packages.map(p=>[p.id,'new-'+p.assetId]));
    window.task={id:'saved-task',assetId:'saved-asset',title:'Saved transfer',kind:'Asset',selectedEngine:'5.8',path:'X:/Vault/saved-task',phase:'На паузе',done:30,total:100};
-  });
+  },{marketplaceId,marketplaceArtifact});
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   const tab=name=>page.getByRole('button',{name,exact:true});
   const check=tab('Проверить обновления');
@@ -139,6 +159,48 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
   await dialog().getByRole('button',{name:'Добавить в очередь',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.queue.items.filter(row=>row.assetId==='c').length),2);
   await tab('library').click();
+  const versionFilter=page.getByRole('combobox',{name:'Версия Unreal Engine',exact:true});
+  await versionFilter.getByRole('option',{name:'4.26',exact:true}).waitFor({state:'attached'});
+  assert.deepEqual(await versionFilter.locator('option').allTextContents(),['Все версии UE','5.8','4.26']);
+  await versionFilter.selectOption('4.26');
+  const marketplaceTile=tab('Открыть Vault Office');
+  const fabTile=tab('Открыть Fab Office');
+  assert.equal(await page.locator('.fab-tile').count(),2);
+  assert(await marketplaceTile.getByText('UE Marketplace',{exact:true}).isVisible());
+  assert.equal(await fabTile.getByText('UE Marketplace',{exact:true}).count(),0);
+  const librarySearch=page.getByRole('textbox',{name:'Поиск в библиотеке',exact:true});
+  await librarySearch.fill('Vault Office');
+  assert.equal(await fabTile.count(),0);
+  await tab('Очистить поиск').click();
+  assert(await fabTile.isVisible());
+
+  await page.evaluate(()=>{window.holdMarketplaceSync=true;});
+  await tab('Обновить библиотеку').click();
+  const legacyProgress=page.getByRole('progressbar',{name:'Проверяем UE Marketplace…'});
+  await legacyProgress.waitFor();
+  assert.equal(await legacyProgress.getAttribute('value'),'1');
+  assert.equal(await legacyProgress.getAttribute('max'),'3');
+  await page.getByText('Проверено материалов UE Marketplace: 1 / 3',{exact:true}).waitFor();
+  await page.evaluate(()=>window.finishMarketplaceSync());
+  await page.getByText(marketplaceWarning,{exact:true}).waitFor();
+  assert(await fabTile.isVisible());
+
+  await marketplaceTile.click({button:'right'});
+  await page.getByRole('menuitem',{name:'Информация',exact:true}).click();
+  await dialog().getByText('Fixture description from the Epic catalogue',{exact:true}).waitFor();
+  assert.equal(await dialog().getByRole('button',{name:'Открыть на Fab'}).count(),0);
+  await dialog().getByRole('button',{name:'Скачать в хранилище',exact:true}).click();
+  await dialog().getByRole('combobox',{name:'Версия Unreal Engine для материала',exact:true}).selectOption(JSON.stringify([marketplaceArtifact,'4.26']));
+  await dialog().getByRole('button',{name:'Добавить в очередь',exact:true}).click();
+  await page.waitForFunction(id=>window.queue.items.some(q=>q.assetId===id),marketplaceId);
+  const request=await page.evaluate(id=>window.calls.find(call=>call.name==='vault_queue_enqueue'&&call.args.request.assetId===id).args.request,marketplaceId);
+  assert.deepEqual(request,{assetId:marketplaceId,artifactId:marketplaceArtifact,selectedEngine:'4.26',title:'Vault Office'});
+  await page.evaluate(()=>{window.holdMarketplaceSync=false;});
+  const syncs=await page.evaluate(()=>window.calls.filter(call=>call.name==='fab_library').length);
+  await tab('plugins').click();
+  await tab('library').click();
+  await page.getByText(marketplaceWarning,{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.calls.filter(call=>call.name==='fab_library').length),syncs);
   for(const [id,title,action,target] of [['d','Asset','Добавить в проект','X:/Project/Game.uproject'],['e','Project','Создать проект','X:/Project/NewProject']]){
    await page.locator('.fab-tile').filter({hasText:title}).click({button:'right'});
    await page.getByRole('menuitem',{name:action,exact:true}).click();
@@ -174,6 +236,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
   const calls=await page.evaluate(()=>window.calls.map(c=>c.name));
   assert(!calls.some(name=>['vault_download','vault_prepare','vault_delete','vault_install','vault_resume_prepare'].includes(name)));
   assert.deepEqual(errors,[]);
+  console.log('PASS Marketplace and Fab share the library and UE filter. Marketplace progress and partial warnings render, including on cached reload. Details omit the Fab link when unavailable, and UE 4.26 queues with the exact artifact without an installed engine.');
   console.log('PASS concurrent Fab update submissions, active and queued rows, metadata refresh, enqueue retry, plugin tile, asset/project destinations and compatibility, saved resume, completed row dismiss and a newer release.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -8,6 +8,13 @@ console.log(languages.length+' languages × '+updateKeys.length+' update message
 
 const libraryLocales=JSON.parse(fs.readFileSync(root+'/src/locales/library-controls.json','utf8'));
 const libraryKeys=['Сортировка библиотеки','Название: А–Я','Название: Я–А','Тип материала','Версия UE: сначала новые','Версия UE: сначала старые','Сначала скачанные','Сначала нескачанные','Навигация библиотеки','Проверяем регистрацию…','Проверяем регистрацию движков. При необходимости Windows запросит разрешение администратора.','Тип материала уточнён по файлам. Выберите место установки заново.','Это полный проект. Выберите новую папку для создания проекта.','Уточняем типы материалов…','Проверено типов: {done} / {total}','Не удалось уточнить: {count}','Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.','Ожидаем предыдущую синхронизацию…'];
+libraryKeys.push(
+    'Ваша библиотека Epic',
+    'Поиск в библиотеке',
+    'Проверяем UE Marketplace…',
+    'Проверено материалов UE Marketplace: {done} / {total}',
+    'Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.'
+);
 assert.deepEqual(Object.keys(libraryLocales).sort(),[...languages].sort(),'exact non-Russian library locales');
 for(const lang of languages){
     assert.deepEqual(Object.keys(libraryLocales[lang]).sort(),[...libraryKeys].sort(),lang+': library message keys');

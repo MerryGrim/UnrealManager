@@ -105,13 +105,15 @@ export function LibraryTile({ item, onOpen, busy, progress, downloaded, packageI
     const current = progress?.id === item.id ? progress : null;
     return <>
    <button ref={tile} className="fab-tile" onDoubleClick={() => onOpen(item)} onClick={e => { if (e.detail === 0)
-        onOpen(item); }} aria-label={tr(`Открыть ${item.title}`)} aria-haspopup="menu" onContextMenu={e => { e.preventDefault(); show(e.clientX, e.clientY); }} onKeyDown={e => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        onOpen(item); }} aria-label={tr(`Открыть ${item.title}`)} aria-description={item.legacyVault ? item.source : undefined} aria-haspopup="menu" onContextMenu={e => { e.preventDefault(); show(e.clientX, e.clientY); }} onKeyDown={e => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect();
         show(r.left + 12, r.top + 12);
     } }}>
      <FabCover item={item}/>{tr(current && <><span className="tile-download-fill" style={{ height: `${current.percent}%` }} aria-hidden="true"/><span className="tile-download-label" role="progressbar" aria-label={tr(current.phase)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={current.percent}>{tr(current.percent)}{tr("%")}{['На паузе','Ожидает продолжения'].includes(current.phase)&&<small>{tr(current.phase)}</small>}</span></>)}
-     <span className="fab-tile-title">{item.title}</span>{tr(downloaded && <span className="downloaded-badge">{tr("Скачано")}</span>)}
+     <span className="fab-tile-title">{item.title}</span>
+     {item.legacyVault && <span className="fab-tile-source">{item.source}</span>}
+     {tr(downloaded && <span className="downloaded-badge">{tr("Скачано")}</span>)}
    </button>
    {tr(menu && createPortal(<div ref={menuRef} role="menu" aria-label={tr(`Действия: ${item.title}`)} className="project-context-menu" style={{ left: menu.x, top: menu.y }} onContextMenu={e => e.preventDefault()} onKeyDown={e => {
                 if (e.key === 'Escape') {

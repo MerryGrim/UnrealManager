@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.21
+
+- Search and download owned Unreal Engine Marketplace packs that are still
+  available through Epic's legacy Vault alongside current Fab content.
+
 ## 0.9.20
 
 - Launching an engine from the engine list opens the Unreal Project Browser.

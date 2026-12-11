@@ -6,6 +6,7 @@ import { LibraryTile } from './LibraryTile';
 import { SearchField } from './SearchField';
 import {categoryKey,libraryTopics} from './fabCategories';
 import {isLibrarySort, sortLibraryItems, type LibrarySort} from './librarySorting';
+import { engineVersion } from './lib/materialVersions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { LogIn, RefreshCw, PackageOpen, X } from 'lucide-react';
@@ -20,6 +21,7 @@ export type FabItem = {
     engineVersions: string[];
     categories: string[];
     source: string;
+    legacyVault?: boolean;
     cover?: string | null;
     coverRevision?: number;
     description?: string;
@@ -34,8 +36,9 @@ type Library = {
     items: Item[];
     scope: string;
     typeStats?: {total: number; done: number; unresolved: number; fetched?: number; cached?: number};
+    legacyVaultWarning?: string;
 };
-type LibraryProgress = {pages: number; items: number; phase?: 'waiting' | 'pages' | 'types'; done?: number; total?: number; unresolved?: number};
+type LibraryProgress = {pages: number; items: number; phase?: 'waiting' | 'pages' | 'types' | 'legacy'; done?: number; total?: number; unresolved?: number};
 const signedOut: Account = { signedIn: false, displayName: null };
 export { RedeemView } from './RedeemView';
 
@@ -240,13 +243,22 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
     } });
     const [progress, setProgress] = useState<LibraryProgress>({ pages: 0, items: 0 });
     const [typeStats, setTypeStats] = useState<Library['typeStats']>();
+    const [legacyVaultWarning, setLegacyVaultWarning] = useState('');
     const [cachedAt, setCachedAt] = useState(0);
     const lastRequest = useRef<{
         account: string;
         revision: number;
         signal: number;
     } | null>(null);
-    useEffect(() => { setItems([]); setLoaded(false); setPage(0); setCachedAt(0); setTopic(''); setTypeStats(undefined); }, [account.signedIn, account.displayName]);
+    useEffect(() => {
+        setItems([]);
+        setLoaded(false);
+        setPage(0);
+        setCachedAt(0);
+        setTopic('');
+        setTypeStats(undefined);
+        setLegacyVaultWarning('');
+    }, [account.signedIn, account.displayName]);
     useEffect(() => {
         let active = true;
         setError('');
@@ -267,6 +279,7 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
                     items: Item[];
                     cachedAt: number;
                     stale: boolean;
+                    legacyVaultWarning?: string;
                 } | null>('fab_cached_library').catch(() => null);
                 if (!active)
                     return;
@@ -274,6 +287,7 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
                     setItems(cache.items);
                     setLoaded(true);
                     setCachedAt(cache.cachedAt);
+                    setLegacyVaultWarning(cache.legacyVaultWarning ?? '');
                     if (!cache.stale)
                         return;
                 }
@@ -286,6 +300,7 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
                 setLoaded(true);
                 setCachedAt(Math.floor(Date.now() / 1000));
                 setTypeStats(result.typeStats);
+                setLegacyVaultWarning(result.legacyVaultWarning ?? '');
             }
         })().catch(e => { if (active)
             setError(String(e)); }).finally(() => { if (active)
@@ -293,13 +308,22 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         return () => { active = false; };
     }, [account.signedIn, account.displayName, revision, refreshSignal]);
     useEffect(() => { setPage(0); }, [query, kind, version, category, topic, pageSize, sort]);
-    const downloadedIds = useMemo(() => {
+    const packagesByItem = useMemo(() => {
         const titles = new Map<string, number>();
         for (const item of items)
             titles.set(item.title, (titles.get(item.title) || 0) + 1);
-        return new Set(items.filter(i => downloaded.some(p => p.assetId === i.id || (!p.assetId && p.title === i.title && titles.get(i.title) === 1))).map(i => i.id));
+        const matches = new Map<string, string[]>();
+        for (const item of items) {
+            const packageIds = downloaded
+                .filter(p => p.assetId === item.id || (!p.assetId && p.title === item.title && titles.get(item.title) === 1))
+                .map(p => p.id);
+            if (packageIds.length) matches.set(item.id, packageIds);
+        }
+        return matches;
     }, [items, downloaded]);
-    const versions = useMemo(() => [...new Set(items.flatMap(i => i.engineVersions))].sort().reverse(), [items]);
+    const downloadedIds = useMemo(() => new Set(packagesByItem.keys()), [packagesByItem]);
+    const versions = useMemo(() => [...new Set(items.flatMap(i => i.engineVersions.map(engineVersion)))]
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true })), [items]);
     const topics=useMemo(()=>libraryTopics(items).sort((a,b)=>String(tr(a.label)).localeCompare(String(tr(b.label)),getLocale())),[items,getLocale()]);
     const effectiveItems = useMemo(() => items.map(item => {
         // Only exact catalogue identities can supply a positive local correction.
@@ -308,25 +332,64 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         const localKind = kinds.size === 1 ? [...kinds][0] : undefined;
         return item.kind === 'Asset' && localKind && localKind !== 'Asset' ? {...item, kind: localKind} : item;
     }), [items, downloaded]);
-    const filtered = useMemo(() => effectiveItems.filter(i => (category === 'all' || downloadedIds.has(i.id)) && (!topic || i.categories.some(c=>categoryKey(c)===topic)) && (kind === 'All' || i.kind === kind) && (version === 'All' || i.engineVersions.includes(version)) && `${i.title} ${i.categories.join(' ')}`.toLowerCase().includes(query.toLowerCase())), [effectiveItems, query, kind, version, category, topic, downloadedIds]);
+    const filtered = useMemo(() => effectiveItems.filter(i =>
+        (category === 'all' || downloadedIds.has(i.id))
+        && (!topic || i.categories.some(c => categoryKey(c) === topic))
+        && (kind === 'All' || i.kind === kind)
+        && (version === 'All' || i.engineVersions.some(value => engineVersion(value) === version))
+        && `${i.title} ${i.categories.join(' ')}`.toLowerCase().includes(query.toLowerCase())
+    ), [effectiveItems, query, kind, version, category, topic, downloadedIds]);
     const locale = getLocale();
     const sorted = useMemo(() => sortLibraryItems(filtered, sort, locale, downloadedIds,
         kind => tr(kind === 'Asset' ? 'Ассеты' : kind === 'Plugin' ? 'Плагины' : kind === 'Project' ? 'Проекты' : kind)), [filtered, sort, locale, downloadedIds]);
     const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
     const currentPage = Math.min(page, pages - 1);
     if (!account.signedIn)
-        return <div className="content"><div className="library-empty"><PackageOpen size={44}/><h2>{tr("Ваша библиотека Fab")}</h2><p>{tr("Войдите в Epic Games, чтобы увидеть приобретённые материалы.")}</p><button className="primary" onClick={onLogin}>{tr("Войти в Epic")}</button></div></div>;
+        return <div className="content"><div className="library-empty"><PackageOpen size={44}/><h2>{tr("Ваша библиотека Epic")}</h2><p>{tr("Войдите в Epic Games, чтобы увидеть приобретённые материалы.")}</p><button className="primary" onClick={onLogin}>{tr("Войти в Epic")}</button></div></div>;
+    const waiting = progress.phase === 'waiting';
+    const checkingTypes = progress.phase === 'types';
+    const checkingLegacy = progress.phase === 'legacy';
+    const progressTitle = waiting ? 'Ожидаем предыдущую синхронизацию…'
+        : checkingTypes ? 'Уточняем типы материалов…'
+        : checkingLegacy ? 'Проверяем UE Marketplace…'
+        : loaded ? 'Обновляем список в фоне…' : 'Загружаем библиотеку…';
+    const done = progress.done ?? 0;
+    const total = progress.total ?? 0;
+    const progressDetails = waiting ? '\u00a0'
+        : checkingTypes ? `Проверено типов: ${done} / ${total}`
+        : checkingLegacy ? (total ? `Проверено материалов UE Marketplace: ${done} / ${total}` : '\u00a0')
+        : progress.pages ? `Получено материалов: ${progress.items} · Страниц: ${progress.pages}`
+        : 'Проверяем локальный список и подключение…';
     return <div className="content library-content">
     <div className="library-summary"><div><span className="muted">{tr(items.length)}{tr(" материалов")}{tr(cachedAt ? ` · Синхронизация: ${new Date(cachedAt * 1000).toLocaleString(getLocale())}` : '')}</span></div><PageActions><button disabled={loading} onClick={() => setRevision(r => r + 1)}><RefreshCw size={17}/>{tr(loading ? 'Синхронизация…' : 'Обновить библиотеку')}</button></PageActions></div>
     <label className="downloaded-filter"><input type="checkbox" checked={category === 'downloaded'} onChange={e => setCategory(e.target.checked ? 'downloaded' : 'all')}/>{tr("Показать только скачанное ")}<span>{tr("(")}{tr(downloadedIds.size)}{tr(")")}</span></label>
-    {tr(loading && <div className="library-loading" role="status" style={{minHeight: 128}}><RefreshCw className="loading-spinner" size={24}/><div style={{flex: 1, minWidth: 0}}><strong>{tr(progress.phase === 'waiting' ? 'Ожидаем предыдущую синхронизацию…' : progress.phase === 'types' ? 'Уточняем типы материалов…' : loaded ? 'Обновляем список в фоне…' : 'Загружаем библиотеку…')}</strong><p>{tr(progress.phase === 'waiting' ? '\u00a0' : progress.phase === 'types' ? `Проверено типов: ${progress.done || 0} / ${progress.total || 0}` : progress.pages ? `Получено материалов: ${progress.items} · Страниц: ${progress.pages}` : 'Проверяем локальный список и подключение…')}</p><progress aria-hidden={progress.phase === 'waiting'} aria-label={tr(progress.phase === 'types' ? 'Уточняем типы материалов…' : 'Загружаем библиотеку…')} max={Math.max(1, progress.total || 0)} value={progress.phase === 'types' && progress.total ? Math.min(progress.done || 0, progress.total) : undefined} style={{display: 'block', visibility: progress.phase === 'waiting' ? 'hidden' : undefined, width: '100%', height: 8, marginTop: 8}}/><small style={{minHeight: '1.5em'}} aria-hidden={progress.phase !== 'types' || !progress.unresolved}>{progress.phase === 'types' && !!progress.unresolved ? tr(`Не удалось уточнить: ${progress.unresolved}`) : '\u00a0'}</small></div></div>)}
-    <div className="library-filters"><SearchField label={tr("Поиск в Fab")} placeholder={tr("Название или категория")} value={query} onChange={setQuery}/><select aria-label={tr("Тип материала")} value={kind} onChange={e => setKind(e.target.value)}><option value="All">{tr("Все типы")}</option><option value="Asset">{tr("Ассеты")}</option><option value="Plugin">{tr("Плагины")}</option><option value="Project">{tr("Проекты")}</option></select><select aria-label={tr("Тематика")} value={topic} onChange={e=>setTopic(e.target.value)}><option value="">{tr("Все тематики")}</option>{topics.map(t=><option key={t.key} value={t.key}>{tr(t.label)}</option>)}</select><select aria-label={tr("Версия Unreal Engine")} value={version} onChange={e => setVersion(e.target.value)}><option value="All">{tr("Все версии UE")}</option>{tr(versions.map(v => <option key={v}>{tr(v)}</option>))}</select><select aria-label={tr("Сортировка библиотеки")} value={sort} onChange={e => { if (isLibrarySort(e.target.value)) { setSort(e.target.value); setPreference('um-library-sort', e.target.value); } }}>
+    {loading && <div className="library-loading" role="status" style={{minHeight: 128}}>
+        <RefreshCw className="loading-spinner" size={24}/>
+        <div style={{flex: 1, minWidth: 0}}>
+            <strong>{tr(progressTitle)}</strong>
+            <p>{tr(progressDetails)}</p>
+            <progress aria-hidden={waiting} aria-label={tr(progressTitle)} max={Math.max(1, total)}
+                value={(checkingTypes || checkingLegacy) && total ? Math.min(done, total) : undefined}
+                style={{display: 'block', visibility: waiting ? 'hidden' : undefined, width: '100%', height: 8, marginTop: 8}}/>
+            <small style={{minHeight: '1.5em'}} aria-hidden={!checkingTypes || !progress.unresolved}>
+                {checkingTypes && !!progress.unresolved ? tr(`Не удалось уточнить: ${progress.unresolved}`) : '\u00a0'}
+            </small>
+        </div>
+    </div>}
+    <div className="library-filters"><SearchField label={tr("Поиск в библиотеке")} placeholder={tr("Название или категория")} value={query} onChange={setQuery}/><select aria-label={tr("Тип материала")} value={kind} onChange={e => setKind(e.target.value)}><option value="All">{tr("Все типы")}</option><option value="Asset">{tr("Ассеты")}</option><option value="Plugin">{tr("Плагины")}</option><option value="Project">{tr("Проекты")}</option></select><select aria-label={tr("Тематика")} value={topic} onChange={e=>setTopic(e.target.value)}><option value="">{tr("Все тематики")}</option>{topics.map(t=><option key={t.key} value={t.key}>{tr(t.label)}</option>)}</select><select aria-label={tr("Версия Unreal Engine")} value={version} onChange={e => setVersion(e.target.value)}><option value="All">{tr("Все версии UE")}</option>{tr(versions.map(v => <option key={v}>{tr(v)}</option>))}</select><select aria-label={tr("Сортировка библиотеки")} value={sort} onChange={e => { if (isLibrarySort(e.target.value)) { setSort(e.target.value); setPreference('um-library-sort', e.target.value); } }}>
         <option value="title-asc">{tr("Название: А–Я")}</option><option value="title-desc">{tr("Название: Я–А")}</option><option value="kind">{tr("Тип материала")}</option><option value="engine-desc">{tr("Версия UE: сначала новые")}</option><option value="engine-asc">{tr("Версия UE: сначала старые")}</option><option value="downloaded">{tr("Сначала скачанные")}</option><option value="not-downloaded">{tr("Сначала нескачанные")}</option>
     </select></div>
     <EpicAuthError error={error}/>
+    {!loading && legacyVaultWarning && <p role="status" style={{color: 'var(--warning)'}}>{tr(legacyVaultWarning)}</p>}
     {!loading && !!typeStats?.unresolved && <p role="status" style={{color: 'var(--warning)'}}>{tr(`Не удалось уточнить типы материалов: ${typeStats.unresolved}. Повторите обновление библиотеки.`)}</p>}
     {tr(!loading && loaded && !filtered.length && <div className="empty">{tr(category === 'downloaded' ? 'В Vault пока нет материалов, соответствующих фильтрам.' : 'Материалы не найдены.')}</div>)}
-    <div className="library-items"><div className="fab-grid">{tr(sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(item => <LibraryTile key={item.id} item={item} onOpen={onDownload} busy={downloadBusy} progress={downloadProgress?.id===item.id?downloadProgress:pendingProgress[item.id]||null} resumeId={pendingProgress[item.id]?.taskId} onResume={onResume} downloaded={downloadedIds.has(item.id)} onVaultChanged={onVaultChanged} packageIds={downloaded.filter(p => p.assetId === item.id || (!p.assetId && p.title === item.title && downloadedIds.has(item.id))).map(p => p.id)} packageId={downloaded.find(p => p.assetId === item.id || (!p.assetId && p.title === item.title && downloadedIds.has(item.id)))?.id}/>))}</div></div>
+    <div className="library-items"><div className="fab-grid">{sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(item => {
+        const packageIds = packagesByItem.get(item.id);
+        return <LibraryTile key={item.id} item={item} onOpen={onDownload} busy={downloadBusy}
+            progress={downloadProgress?.id === item.id ? downloadProgress : pendingProgress[item.id] || null}
+            resumeId={pendingProgress[item.id]?.taskId} onResume={onResume} downloaded={!!packageIds}
+            onVaultChanged={onVaultChanged} packageIds={packageIds} packageId={packageIds?.[0]}/>;
+    })}</div></div>
     {tr(loaded && <nav className="pagination library-pagination" aria-label={tr("Навигация библиотеки")}><span>{tr("Найдено: ")}{tr(filtered.length)}{tr(" · Страница ")}{tr(currentPage + 1)}{tr(" из ")}{tr(pages)}</span><div className="pagination-controls"><button disabled={!currentPage} onClick={() => setPage(p => Math.max(0, p - 1))}>{tr("Назад")}</button><button disabled={currentPage >= pages - 1} onClick={() => setPage(p => Math.min(pages - 1, p + 1))}>{tr("Далее")}</button></div><label className="page-size">{tr("На странице")}<select aria-label={tr("Материалов на странице")} value={pageSize} onChange={e => { const n = Number(e.target.value); if ([24, 48, 96, 192].includes(n)) { setPageSize(n); setPreference('um-library-page-size', String(n)); } }}>{tr([24, 48, 96, 192].map(n => <option key={n} value={n}>{tr(n)}</option>))}</select></label></nav>)}
   </div>;
 }

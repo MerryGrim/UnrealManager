@@ -21,6 +21,7 @@ use std::{
 use walkdir::WalkDir;
 mod engine;
 mod epic;
+mod legacy_vault;
 mod epic_login;
 mod epic_redeem;
 mod epic_redeem_batch;

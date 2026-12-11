@@ -160,6 +160,7 @@ input::placeholder { color:#8392a5; }
 .fab-tile:hover { background:#26354a; border-color:#6b94c7; }
 .fab-cover { background:#233044; color:#7f9abe; }
 .fab-tile-title { height:36px; line-height:18px; padding:0; margin:10px 12px; align-self:stretch; font-size:12px; font-weight:500; }
+.fab-tile-source { flex-shrink:0; margin:-6px 12px 10px; color:var(--muted); font-size:11px; line-height:16px; }
 .downloaded-badge { border-radius:7px; background:#193b30; color:#b4ebd0; font-weight:600; }
 .pagination { margin-top:12px; padding-top:12px; border-top:1px solid #263140; }
 .pagination button { min-width:72px; justify-content:center; }

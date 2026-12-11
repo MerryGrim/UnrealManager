@@ -126,6 +126,20 @@ pub(crate) fn parse(raw: &[u8]) -> Result<DownloadManifest, String> {
     Ok(m)
 }
 
+pub(crate) fn parse_vault_manifest(raw: &[u8]) -> Result<DownloadManifest, String> {
+    let raw = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
+    if raw.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return parse(raw);
+    }
+    // Old Marketplace packs use JSON BuildPatch manifests. Validate file paths
+    // and rule out symlinks before parsing their chunk tables.
+    manifest::json_package_filenames(raw)?;
+    std::panic::catch_unwind(|| DownloadManifest::parse(raw.to_vec()))
+        .ok()
+        .flatten()
+        .ok_or_else(|| "Не удалось прочитать манифест пакета Epic".into())
+}
+
 fn same_installation_path(a:&str,b:&str)->bool {
     fn normalized(p:&str)->String {let p=p.replace('/',"\\");let unc=p.starts_with("\\\\");let parts=p.split('\\').filter(|s|!s.is_empty()).collect::<Vec<_>>().join("\\");if unc{format!("\\\\{parts}")}else{parts}}
     normalized(a).eq_ignore_ascii_case(&normalized(b))

@@ -11,6 +11,10 @@ static IMAGE_SLOTS: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| tokio::s
 #[serde(rename_all="camelCase")]
 pub struct CachedLibrary {
     pub items: Vec<LibraryItem>, pub cached_at: u64, pub stale: bool,
+    #[serde(default)]
+    legacy_vault_checked: bool,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub legacy_vault_warning: Option<String>,
     // Public content types learned from a validated selected manifest. This
     // does not add ownership, replace catalogue fields, or refresh sync time.
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
@@ -24,7 +28,7 @@ fn reconcile(cache: &mut CachedLibrary, timestamp: u64) {
         item.kind=item.declared_kind().to_owned();
     }
     super::epic::apply_known_content_kinds(&mut cache.items, &cache.manifest_kinds);
-    cache.stale=timestamp.saturating_sub(cache.cached_at)>=TTL || cache.cached_at>timestamp || cache.items.iter().any(|item|item.info_version<super::epic::LIBRARY_INFO_VERSION);
+    cache.stale = !cache.legacy_vault_checked || timestamp.saturating_sub(cache.cached_at)>=TTL || cache.cached_at>timestamp || cache.items.iter().any(|item|item.info_version<super::epic::LIBRARY_INFO_VERSION);
 }
 fn decode(bytes: &[u8], timestamp: u64) -> Option<CachedLibrary> {
     let mut cache: CachedLibrary=serde_json::from_slice(bytes).ok()?;
@@ -51,10 +55,10 @@ pub fn read(account: &str) -> Result<Option<CachedLibrary>, String> {
     if let Some(cache)=cache.as_mut(){crate::fab_types::apply_cached(account,&mut cache.items);}
     Ok(cache)
 }
-pub fn save(account: &str, items: &[LibraryItem]) -> Result<(), String> {
+pub fn save(account: &str, items: &[LibraryItem], legacy_vault_warning: Option<&str>) -> Result<(), String> {
     let manifest_kinds=read(account).ok().flatten().map(|cache|cache.manifest_kinds).unwrap_or_default();
     let timestamp=now();
-    let mut cache=CachedLibrary { items:items.to_vec(),cached_at:timestamp,stale:false,manifest_kinds };
+    let mut cache=CachedLibrary { items:items.to_vec(),cached_at:timestamp,stale:false,manifest_kinds,legacy_vault_checked:true,legacy_vault_warning:legacy_vault_warning.map(str::to_owned) };
     reconcile(&mut cache,timestamp);
     let bytes=serde_json::to_vec(&cache).map_err(|_| "Не удалось подготовить кэш")?;
     write_atomic(&library_path(account)?,&bytes)
@@ -69,7 +73,7 @@ fn learn_manifest_kind(cache: &mut CachedLibrary, items: &[LibraryItem], id: &st
 }
 pub(crate) fn record_manifest_kind(account: &str, items: &[LibraryItem], id: &str, kind: &str) -> Result<(), String> {
     if !matches!(kind,"Project"|"Plugin") || !items.iter().any(|item|item.id==id) { return Ok(()); }
-    let mut cache=read(account)?.unwrap_or_else(||CachedLibrary {items:items.to_vec(),cached_at:0,stale:true,manifest_kinds:BTreeMap::new()});
+    let mut cache=read(account)?.unwrap_or_else(||CachedLibrary {items:items.to_vec(),cached_at:0,stale:true,manifest_kinds:BTreeMap::new(),legacy_vault_checked:false,legacy_vault_warning:None});
     if !learn_manifest_kind(&mut cache,items,id,kind,now()) { return Ok(()); }
     let bytes=serde_json::to_vec(&cache).map_err(|_| "Не удалось подготовить кэш типа материала")?;
     write_atomic(&library_path(account)?,&bytes)
@@ -135,7 +139,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({"id":id,"title":"Synthetic item","kind":kind,"engineVersions":[],"categories":[],"source":"Fab","namespace":"fixture","versions":[],"infoVersion":version})).unwrap()
     }
     fn cache(items:Vec<LibraryItem>,cached_at:u64)->CachedLibrary {
-        CachedLibrary {items,cached_at,stale:false,manifest_kinds:BTreeMap::new()}
+        CachedLibrary {items,cached_at,stale:false,manifest_kinds:BTreeMap::new(),legacy_vault_checked:true,legacy_vault_warning:None}
     }
     #[test] fn legacy_library_cache_migrates_types_without_renewing_sync_time() {
         let mut value=serde_json::to_value(cache(vec![item("project","Project",1)],1000)).unwrap();
