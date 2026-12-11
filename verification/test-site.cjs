@@ -141,6 +141,8 @@ async function closeContext(value) {
 async function validateLocale(page,locale) {
   const expected=locales[locale];
   assert.equal(await page.locator('html').getAttribute('lang'),expected.html,`${locale}: html lang`);
+  assert.match(await page.locator('[data-i18n="previewNote"]').textContent(),/UE Marketplace/);
+  assert.match(await page.locator('[data-i18n="libraryDescription"]').textContent(),/UE Marketplace/);
   assert.equal(await page.title(),expected.title,`${locale}: title`);
   assert.equal(await page.locator('#language').inputValue(),locale);
   assert.equal(await page.locator('#language').getAttribute('aria-label'),expected.language);

@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.22
+
+- Browse Fab and older purchases in separate library tabs.
+- Keep the library clear of per-item metadata warnings after synchronization.
+
 ## 0.9.21
 
 - Search and download owned Unreal Engine Marketplace packs that are still

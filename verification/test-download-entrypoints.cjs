@@ -99,8 +99,8 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
    window.catalogue[2].versions.push({artifactId:'older-c',engines:['5.7'],platforms:['Windows']});
    window.packages=window.catalogue.map(item=>({id:'old-'+item.id,assetId:item.id,title:item.title,kind:item.kind,engines:['5.8'],artifactId:'artifact-'+item.id,selectedEngine:'5.8',bytes:100,downloadBytes:100,files:1,path:'X:/Vault/old-'+item.id}));
    window.catalogue.push(
-    {id:marketplaceId,title:'Vault Office',kind:'Asset',categories:[],source:'UE Marketplace',legacyVault:true,engineVersions:['UE_4.26'],versions:[{artifactId:marketplaceArtifact,engines:['UE_4.26'],platforms:['Windows']}]},
-    {id:'fab-office',title:'Fab Office',kind:'Asset',categories:[],source:'Fab',engineVersions:['4.26'],versions:[{artifactId:'fab-office-426',engines:['4.26'],platforms:['Windows']}]}
+    {id:marketplaceId,title:'Vault Office',kind:'Asset',categories:['Environments'],source:'UE Marketplace',legacyVault:true,engineVersions:['UE_4.26'],versions:[{artifactId:marketplaceArtifact,engines:['UE_4.26'],platforms:['Windows']}]},
+    {id:'fab-office',title:'Fab Office',kind:'Asset',categories:['UI & Interfaces'],source:'Fab',engineVersions:['4.26'],versions:[{artifactId:'fab-office-426',engines:['4.26'],platforms:['Windows']}]}
    );
    window.latest=Object.fromEntries(window.packages.map(p=>[p.id,'new-'+p.assetId]));
    window.task={id:'saved-task',assetId:'saved-asset',title:'Saved transfer',kind:'Asset',selectedEngine:'5.8',path:'X:/Vault/saved-task',phase:'На паузе',done:30,total:100};
@@ -159,20 +159,39 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
   await dialog().getByRole('button',{name:'Добавить в очередь',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.queue.items.filter(row=>row.assetId==='c').length),2);
   await tab('library').click();
+  const fabSource=page.getByRole('tab',{name:'Fab',exact:true});
+  const legacySource=page.getByRole('tab',{name:'UE Marketplace',exact:true});
   const versionFilter=page.getByRole('combobox',{name:'Версия Unreal Engine',exact:true});
-  await versionFilter.getByRole('option',{name:'4.26',exact:true}).waitFor({state:'attached'});
-  assert.deepEqual(await versionFilter.locator('option').allTextContents(),['Все версии UE','5.8','4.26']);
-  await versionFilter.selectOption('4.26');
+  const topicFilter=page.getByRole('combobox',{name:'Тематика',exact:true});
   const marketplaceTile=tab('Открыть Vault Office');
   const fabTile=tab('Открыть Fab Office');
-  assert.equal(await page.locator('.fab-tile').count(),2);
-  assert(await marketplaceTile.getByText('UE Marketplace',{exact:true}).isVisible());
-  assert.equal(await fabTile.getByText('UE Marketplace',{exact:true}).count(),0);
   const librarySearch=page.getByRole('textbox',{name:'Поиск в библиотеке',exact:true});
-  await librarySearch.fill('Vault Office');
-  assert.equal(await fabTile.count(),0);
-  await tab('Очистить поиск').click();
+  await versionFilter.getByRole('option',{name:'4.26',exact:true}).waitFor({state:'attached'});
+  assert.equal(await fabSource.getAttribute('aria-selected'),'true');
+  assert.equal(await marketplaceTile.count(),0);
   assert(await fabTile.isVisible());
+  assert.deepEqual(await versionFilter.locator('option').allTextContents(),['Все версии UE','5.8','4.26']);
+  assert.deepEqual(await topicFilter.locator('option').allTextContents(),['Все тематики','Интерфейсы']);
+  assert.match(await page.locator('.library-summary').innerText(),/^7 материалов/);
+  await versionFilter.selectOption('5.8');
+  await topicFilter.selectOption({label:'Интерфейсы'});
+  await librarySearch.fill('Office');
+  const callsBeforeSwitch=await page.evaluate(()=>window.calls.filter(call=>['fab_library','fab_cached_library'].includes(call.name)).length);
+  await fabSource.press('ArrowRight');
+  assert.equal(await legacySource.getAttribute('aria-selected'),'true');
+  assert(await legacySource.evaluate(el=>document.activeElement===el));
+  assert(await page.getByRole('tabpanel',{name:'UE Marketplace',exact:true}).isVisible());
+  assert.equal(await versionFilter.inputValue(),'All');
+  assert.equal(await topicFilter.inputValue(),'');
+  assert.equal(await librarySearch.inputValue(),'Office');
+  assert.deepEqual(await versionFilter.locator('option').allTextContents(),['Все версии UE','4.26']);
+  assert.deepEqual(await topicFilter.locator('option').allTextContents(),['Все тематики','Окружения']);
+  assert.match(await page.locator('.library-summary').innerText(),/^1 материалов/);
+  assert.match(await page.locator('.downloaded-filter').innerText(),/\(0\)/);
+  assert.equal(await fabTile.count(),0);
+  assert(await marketplaceTile.getByText('UE Marketplace',{exact:true}).isVisible());
+  assert.equal(await page.evaluate(()=>window.calls.filter(call=>['fab_library','fab_cached_library'].includes(call.name)).length),callsBeforeSwitch);
+  await versionFilter.selectOption('4.26');
 
   await page.evaluate(()=>{window.holdMarketplaceSync=true;});
   await tab('Обновить библиотеку').click();
@@ -182,8 +201,9 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
   assert.equal(await legacyProgress.getAttribute('max'),'3');
   await page.getByText('Проверено материалов UE Marketplace: 1 / 3',{exact:true}).waitFor();
   await page.evaluate(()=>window.finishMarketplaceSync());
-  await page.getByText(marketplaceWarning,{exact:true}).waitFor();
-  assert(await fabTile.isVisible());
+  await legacyProgress.waitFor({state:'hidden'});
+  assert.equal(await page.getByText(marketplaceWarning,{exact:true}).count(),0);
+  assert(await marketplaceTile.isVisible());
 
   await marketplaceTile.click({button:'right'});
   await page.getByRole('menuitem',{name:'Информация',exact:true}).click();
@@ -199,7 +219,9 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
   const syncs=await page.evaluate(()=>window.calls.filter(call=>call.name==='fab_library').length);
   await tab('plugins').click();
   await tab('library').click();
-  await page.getByText(marketplaceWarning,{exact:true}).waitFor();
+  await fabTile.waitFor();
+  assert.equal(await fabSource.getAttribute('aria-selected'),'true');
+  assert.equal(await page.getByText(marketplaceWarning,{exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>window.calls.filter(call=>call.name==='fab_library').length),syncs);
   for(const [id,title,action,target] of [['d','Asset','Добавить в проект','X:/Project/Game.uproject'],['e','Project','Создать проект','X:/Project/NewProject']]){
    await page.locator('.fab-tile').filter({hasText:title}).click({button:'right'});
@@ -236,7 +258,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`;
   const calls=await page.evaluate(()=>window.calls.map(c=>c.name));
   assert(!calls.some(name=>['vault_download','vault_prepare','vault_delete','vault_install','vault_resume_prepare'].includes(name)));
   assert.deepEqual(errors,[]);
-  console.log('PASS Marketplace and Fab share the library and UE filter. Marketplace progress and partial warnings render, including on cached reload. Details omit the Fab link when unavailable, and UE 4.26 queues with the exact artifact without an installed engine.');
+  console.log('PASS Fab and UE Marketplace tabs show separate tiles, counts and engine/topic options. Tab navigation keeps search, clears source-specific filters, and uses the cached library. Live sync progress remains visible, completed sync banners are absent, and Marketplace UE 4.26 queues the exact artifact without an installed engine.');
   console.log('PASS concurrent Fab update submissions, active and queued rows, metadata refresh, enqueue retry, plugin tile, asset/project destinations and compatibility, saved resume, completed row dismiss and a newer release.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

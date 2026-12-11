@@ -16,13 +16,12 @@
     "Уточняем типы материалов…": "Identifying content types…",
     "Проверено типов: {done} / {total}": "Types checked: {done} / {total}",
     "Не удалось уточнить: {count}": "Could not identify: {count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "Could not identify the types of {count} items. Refresh the library to try again.",
     "Ожидаем предыдущую синхронизацию…": "Waiting for the previous sync…",
     "Ваша библиотека Epic": "Your Epic library",
     "Поиск в библиотеке": "Search library",
     "Проверяем UE Marketplace…": "Checking UE Marketplace…",
     "Проверено материалов UE Marketplace: {done} / {total}": "UE Marketplace items checked: {done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "Some older UE Marketplace purchases could not be loaded. Refresh the library to try again."
+    "Источники библиотеки": "Library sources"
   },
   "de": {
     "Сортировка библиотеки": "Bibliothek sortieren",
@@ -41,13 +40,12 @@
     "Уточняем типы материалов…": "Materialtypen werden ermittelt…",
     "Проверено типов: {done} / {total}": "Typen geprüft: {done} / {total}",
     "Не удалось уточнить: {count}": "Nicht ermittelt: {count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "Die Typen von {count} Materialien konnten nicht ermittelt werden. Aktualisieren Sie die Bibliothek erneut.",
     "Ожидаем предыдущую синхронизацию…": "Vorherige Synchronisierung wird abgewartet…",
     "Ваша библиотека Epic": "Ihre Epic-Bibliothek",
     "Поиск в библиотеке": "Bibliothek durchsuchen",
     "Проверяем UE Marketplace…": "UE Marketplace wird geprüft…",
     "Проверено материалов UE Marketplace: {done} / {total}": "Geprüfte UE Marketplace-Inhalte: {done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "Einige ältere Käufe aus dem UE Marketplace konnten nicht geladen werden. Aktualisieren Sie die Bibliothek und versuchen Sie es erneut."
+    "Источники библиотеки": "Bibliotheksquellen"
   },
   "it": {
     "Сортировка библиотеки": "Ordina libreria",
@@ -66,13 +64,12 @@
     "Уточняем типы материалов…": "Identificazione dei tipi di contenuto…",
     "Проверено типов: {done} / {total}": "Tipi verificati: {done} / {total}",
     "Не удалось уточнить: {count}": "Non identificati: {count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "Impossibile identificare il tipo di {count} elementi. Aggiorna di nuovo la libreria.",
     "Ожидаем предыдущую синхронизацию…": "In attesa della sincronizzazione precedente…",
     "Ваша библиотека Epic": "La tua libreria Epic",
     "Поиск в библиотеке": "Cerca nella libreria",
     "Проверяем UE Marketplace…": "Verifica di UE Marketplace…",
     "Проверено материалов UE Marketplace: {done} / {total}": "Elementi di UE Marketplace verificati: {done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "Non è stato possibile caricare alcuni vecchi acquisti di UE Marketplace. Aggiorna la libreria per riprovare."
+    "Источники библиотеки": "Origini della libreria"
   },
   "es": {
     "Сортировка библиотеки": "Ordenar biblioteca",
@@ -91,13 +88,12 @@
     "Уточняем типы материалов…": "Identificando los tipos de contenido…",
     "Проверено типов: {done} / {total}": "Tipos comprobados: {done} / {total}",
     "Не удалось уточнить: {count}": "Sin identificar: {count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "No se pudo identificar el tipo de {count} elementos. Vuelve a actualizar la biblioteca.",
     "Ожидаем предыдущую синхронизацию…": "Esperando a que termine la sincronización anterior…",
     "Ваша библиотека Epic": "Tu biblioteca de Epic",
     "Поиск в библиотеке": "Buscar en la biblioteca",
     "Проверяем UE Marketplace…": "Comprobando UE Marketplace…",
     "Проверено материалов UE Marketplace: {done} / {total}": "Elementos de UE Marketplace comprobados: {done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "No se han podido cargar algunas compras antiguas de UE Marketplace. Actualiza la biblioteca para volver a intentarlo."
+    "Источники библиотеки": "Fuentes de la biblioteca"
   },
   "fr": {
     "Сортировка библиотеки": "Trier la bibliothèque",
@@ -116,13 +112,12 @@
     "Уточняем типы материалов…": "Identification des types de contenu…",
     "Проверено типов: {done} / {total}": "Types vérifiés : {done} / {total}",
     "Не удалось уточнить: {count}": "Non identifiés : {count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "Impossible d’identifier le type de {count} éléments. Actualisez à nouveau la bibliothèque.",
     "Ожидаем предыдущую синхронизацию…": "En attente de la synchronisation précédente…",
     "Ваша библиотека Epic": "Votre bibliothèque Epic",
     "Поиск в библиотеке": "Rechercher dans la bibliothèque",
     "Проверяем UE Marketplace…": "Vérification de UE Marketplace…",
     "Проверено материалов UE Marketplace: {done} / {total}": "Éléments de UE Marketplace vérifiés : {done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "Certains achats anciens de UE Marketplace n’ont pas pu être chargés. Actualisez la bibliothèque pour réessayer."
+    "Источники библиотеки": "Sources de la bibliothèque"
   },
   "zh": {
     "Сортировка библиотеки": "资源库排序",
@@ -141,13 +136,12 @@
     "Уточняем типы материалов…": "正在识别内容类型…",
     "Проверено типов: {done} / {total}": "已检查类型：{done} / {total}",
     "Не удалось уточнить: {count}": "未能识别：{count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "无法识别 {count} 个项目的类型。请重新刷新库。",
     "Ожидаем предыдущую синхронизацию…": "正在等待上一次同步完成…",
     "Ваша библиотека Epic": "你的 Epic 库",
     "Поиск в библиотеке": "搜索库",
     "Проверяем UE Marketplace…": "正在检查 UE Marketplace…",
     "Проверено материалов UE Marketplace: {done} / {total}": "已检查的 UE Marketplace 资源：{done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "部分旧版 UE Marketplace 购买内容未能加载。请刷新库后重试。"
+    "Источники библиотеки": "资源库来源"
   },
   "ja": {
     "Сортировка библиотеки": "ライブラリの並べ替え",
@@ -166,13 +160,12 @@
     "Уточняем типы материалов…": "コンテンツの種類を確認しています…",
     "Проверено типов: {done} / {total}": "確認済み：{done} / {total}",
     "Не удалось уточнить: {count}": "確認できなかった項目：{count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "{count} 個の項目の種類を確認できませんでした。ライブラリを再度更新してください。",
     "Ожидаем предыдущую синхронизацию…": "前の同期が完了するまで待機しています…",
     "Ваша библиотека Epic": "Epic ライブラリ",
     "Поиск в библиотеке": "ライブラリを検索",
     "Проверяем UE Marketplace…": "UE Marketplace を確認中…",
     "Проверено материалов UE Marketplace: {done} / {total}": "確認済みの UE Marketplace アイテム：{done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "以前に購入した UE Marketplace アイテムの一部を読み込めませんでした。ライブラリを更新して再試行してください。"
+    "Источники библиотеки": "ライブラリのソース"
   },
   "ko": {
     "Сортировка библиотеки": "라이브러리 정렬",
@@ -191,12 +184,11 @@
     "Уточняем типы материалов…": "콘텐츠 유형 확인 중…",
     "Проверено типов: {done} / {total}": "유형 확인: {done} / {total}",
     "Не удалось уточнить: {count}": "확인하지 못한 항목: {count}",
-    "Не удалось уточнить типы материалов: {count}. Повторите обновление библиотеки.": "항목 {count}개의 유형을 확인하지 못했습니다. 라이브러리를 다시 새로 고치세요.",
     "Ожидаем предыдущую синхронизацию…": "이전 동기화가 끝나기를 기다리는 중…",
     "Ваша библиотека Epic": "내 Epic 라이브러리",
     "Поиск в библиотеке": "라이브러리 검색",
     "Проверяем UE Marketplace…": "UE Marketplace 확인 중…",
     "Проверено материалов UE Marketplace: {done} / {total}": "확인한 UE Marketplace 항목: {done} / {total}",
-    "Старые покупки UE Marketplace загружены не полностью. Обновите библиотеку, чтобы повторить.": "이전에 구매한 UE Marketplace 항목 중 일부를 불러오지 못했습니다. 라이브러리를 새로 고쳐 다시 시도하세요."
+    "Источники библиотеки": "라이브러리 출처"
   }
 }

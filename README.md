@@ -4,8 +4,8 @@ An independent, lightweight Unreal Engine manager for **Windows x64**.
 Manage engines, projects, Fab assets, Vault content and plugins in one desktop
 application, without a game storefront.
 
-**Version 0.9.18.** Update from 0.9.13 through 0.9.17 under **Settings → App updates**.
-See the [0.9.18 change notes](source/CHANGELOG.md).
+**Version 0.9.22.** Update from 0.9.13 through 0.9.21 under **Settings → App updates**.
+See the [0.9.22 change notes](source/CHANGELOG.md).
 
 **Upgrading from 0.9.12 or older:** install 0.9.13 manually once with Setup or
 the portable ZIP, preserving your existing profile. This release establishes a
@@ -45,7 +45,7 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
 - Launch projects through their Windows association and manage engine associations.
 - Record projects successfully created through the app in any folder, without
   a background watcher. A list-update failure is reported without deleting the project.
-- Sign in through Epic's website and browse the Fab library.
+- Sign in through Epic's website and browse Fab and older UE Marketplace purchases in separate library tabs.
 - Open the key-redemption wizard from the account menu and choose one key, a
   TXT batch or the official Epic page. The wizard stays inside the existing app
   WebView; its header and actions remain visible while results scroll.
@@ -155,11 +155,11 @@ Software-rendering configuration is distinct from measured GPU activity on a
 particular machine. See the [runtime measurement procedure](verification/README.md).
 Windows desktop composition is outside the application's rendering policy.
 
-## Download 0.9.18
+## Download 0.9.22
 
-[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.18/UnrealManager-0.9.18-Windows-x64-Setup.exe) ·
-[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.18/UnrealManager-0.9.18-Windows-x64-Portable.zip) ·
-[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.18)
+[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.22/UnrealManager-0.9.22-Windows-x64-Setup.exe) ·
+[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.22/UnrealManager-0.9.22-Windows-x64-Portable.zip) ·
+[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.22)
 
 The installer installs for the current user. For portable use, extract the ZIP to
 a writable directory and keep `portable.marker` beside `unreal-manager.exe`.

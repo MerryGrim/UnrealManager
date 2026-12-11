@@ -7,7 +7,7 @@ import { SearchField } from './SearchField';
 import {categoryKey,libraryTopics} from './fabCategories';
 import {isLibrarySort, sortLibraryItems, type LibrarySort} from './librarySorting';
 import { engineVersion } from './lib/materialVersions';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { LogIn, RefreshCw, PackageOpen, X } from 'lucide-react';
 type Account = {
@@ -35,9 +35,12 @@ type Item = FabItem;
 type Library = {
     items: Item[];
     scope: string;
-    typeStats?: {total: number; done: number; unresolved: number; fetched?: number; cached?: number};
-    legacyVaultWarning?: string;
 };
+const librarySources = [
+    {id: 'fab', label: 'Fab'},
+    {id: 'marketplace', label: 'UE Marketplace'},
+] as const;
+type LibrarySource = typeof librarySources[number]['id'];
 type LibraryProgress = {pages: number; items: number; phase?: 'waiting' | 'pages' | 'types' | 'legacy'; done?: number; total?: number; unresolved?: number};
 const signedOut: Account = { signedIn: false, displayName: null };
 export { RedeemView } from './RedeemView';
@@ -215,6 +218,7 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
     const [loading, setLoading] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const [error, setError] = useState('');
+    const [source, setSource] = useState<LibrarySource>('fab');
     const [query, setQuery] = useState('');
     const [kind, setKind] = useState('All');
     const [topic,setTopic]=useState('');
@@ -242,9 +246,16 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         return 48;
     } });
     const [progress, setProgress] = useState<LibraryProgress>({ pages: 0, items: 0 });
-    const [typeStats, setTypeStats] = useState<Library['typeStats']>();
-    const [legacyVaultWarning, setLegacyVaultWarning] = useState('');
     const [cachedAt, setCachedAt] = useState(0);
+    const sourceId = useId();
+    const sourceButtons = useRef<Partial<Record<LibrarySource, HTMLButtonElement | null>>>({});
+    function selectSource(next: LibrarySource) {
+        if (next === source) return;
+        setSource(next);
+        setTopic('');
+        setVersion('All');
+        setPage(0);
+    }
     const lastRequest = useRef<{
         account: string;
         revision: number;
@@ -256,14 +267,11 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         setPage(0);
         setCachedAt(0);
         setTopic('');
-        setTypeStats(undefined);
-        setLegacyVaultWarning('');
     }, [account.signedIn, account.displayName]);
     useEffect(() => {
         let active = true;
         setError('');
         setProgress({ pages: 0, items: 0 });
-        setTypeStats(undefined);
         if (!account.signedIn) {
             setLoading(false);
             lastRequest.current = null;
@@ -279,7 +287,6 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
                     items: Item[];
                     cachedAt: number;
                     stale: boolean;
-                    legacyVaultWarning?: string;
                 } | null>('fab_cached_library').catch(() => null);
                 if (!active)
                     return;
@@ -287,7 +294,6 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
                     setItems(cache.items);
                     setLoaded(true);
                     setCachedAt(cache.cachedAt);
-                    setLegacyVaultWarning(cache.legacyVaultWarning ?? '');
                     if (!cache.stale)
                         return;
                 }
@@ -299,8 +305,6 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
                 setItems(result.items.map(item => ({ ...item, coverRevision: Date.now() })));
                 setLoaded(true);
                 setCachedAt(Math.floor(Date.now() / 1000));
-                setTypeStats(result.typeStats);
-                setLegacyVaultWarning(result.legacyVaultWarning ?? '');
             }
         })().catch(e => { if (active)
             setError(String(e)); }).finally(() => { if (active)
@@ -322,16 +326,20 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         return matches;
     }, [items, downloaded]);
     const downloadedIds = useMemo(() => new Set(packagesByItem.keys()), [packagesByItem]);
-    const versions = useMemo(() => [...new Set(items.flatMap(i => i.engineVersions.map(engineVersion)))]
-        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true })), [items]);
-    const topics=useMemo(()=>libraryTopics(items).sort((a,b)=>String(tr(a.label)).localeCompare(String(tr(b.label)),getLocale())),[items,getLocale()]);
-    const effectiveItems = useMemo(() => items.map(item => {
+    const sourceItems = useMemo(() => items.filter(item => !!item.legacyVault === (source === 'marketplace')), [items, source]);
+    const downloadedCount = sourceItems.filter(item => downloadedIds.has(item.id)).length;
+    const versions = useMemo(() => [...new Set(sourceItems.flatMap(i => i.engineVersions.map(engineVersion)))]
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true })), [sourceItems]);
+    const locale = getLocale();
+    const topics = useMemo(() => libraryTopics(sourceItems).sort((a, b) =>
+        tr(a.label).localeCompare(tr(b.label), locale)), [sourceItems, locale]);
+    const effectiveItems = useMemo(() => sourceItems.map(item => {
         // Only exact catalogue identities can supply a positive local correction.
         // Mixed version kinds leave the catalogue unchanged; prepare resolves each version.
         const kinds = new Set(downloaded.filter(pkg => pkg.assetId === item.id && ['Asset', 'Project', 'Plugin'].includes(pkg.kind || '')).map(pkg => pkg.kind));
         const localKind = kinds.size === 1 ? [...kinds][0] : undefined;
         return item.kind === 'Asset' && localKind && localKind !== 'Asset' ? {...item, kind: localKind} : item;
-    }), [items, downloaded]);
+    }), [sourceItems, downloaded]);
     const filtered = useMemo(() => effectiveItems.filter(i =>
         (category === 'all' || downloadedIds.has(i.id))
         && (!topic || i.categories.some(c => categoryKey(c) === topic))
@@ -339,7 +347,6 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         && (version === 'All' || i.engineVersions.some(value => engineVersion(value) === version))
         && `${i.title} ${i.categories.join(' ')}`.toLowerCase().includes(query.toLowerCase())
     ), [effectiveItems, query, kind, version, category, topic, downloadedIds]);
-    const locale = getLocale();
     const sorted = useMemo(() => sortLibraryItems(filtered, sort, locale, downloadedIds,
         kind => tr(kind === 'Asset' ? 'Ассеты' : kind === 'Plugin' ? 'Плагины' : kind === 'Project' ? 'Проекты' : kind)), [filtered, sort, locale, downloadedIds]);
     const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -361,8 +368,28 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         : progress.pages ? `Получено материалов: ${progress.items} · Страниц: ${progress.pages}`
         : 'Проверяем локальный список и подключение…';
     return <div className="content library-content">
-    <div className="library-summary"><div><span className="muted">{tr(items.length)}{tr(" материалов")}{tr(cachedAt ? ` · Синхронизация: ${new Date(cachedAt * 1000).toLocaleString(getLocale())}` : '')}</span></div><PageActions><button disabled={loading} onClick={() => setRevision(r => r + 1)}><RefreshCw size={17}/>{tr(loading ? 'Синхронизация…' : 'Обновить библиотеку')}</button></PageActions></div>
-    <label className="downloaded-filter"><input type="checkbox" checked={category === 'downloaded'} onChange={e => setCategory(e.target.checked ? 'downloaded' : 'all')}/>{tr("Показать только скачанное ")}<span>{tr("(")}{tr(downloadedIds.size)}{tr(")")}</span></label>
+    <div className="tabs library-source-tabs" role="tablist" aria-label={tr('Источники библиотеки')}>
+        {librarySources.map(({id, label}) => <button key={id} type="button" role="tab"
+            ref={button => { sourceButtons.current[id] = button; }}
+            id={`${sourceId}-${id}`} aria-controls={`${sourceId}-panel`}
+            aria-selected={source === id} tabIndex={source === id ? 0 : -1}
+            className={source === id ? 'selected' : ''} onClick={() => selectSource(id)}
+            onKeyDown={event => {
+                let next: LibrarySource;
+                switch (event.key) {
+                    case 'ArrowRight': case 'ArrowLeft': next = id === 'fab' ? 'marketplace' : 'fab'; break;
+                    case 'Home': next = 'fab'; break;
+                    case 'End': next = 'marketplace'; break;
+                    default: return;
+                }
+                event.preventDefault();
+                selectSource(next);
+                sourceButtons.current[next]?.focus();
+            }}>{label}</button>)}
+    </div>
+    <div className="library-source-panel" id={`${sourceId}-panel`} role="tabpanel" aria-labelledby={`${sourceId}-${source}`}>
+    <div className="library-summary"><div><span className="muted">{tr(sourceItems.length)}{tr(" материалов")}{tr(cachedAt ? ` · Синхронизация: ${new Date(cachedAt * 1000).toLocaleString(getLocale())}` : '')}</span></div><PageActions><button disabled={loading} onClick={() => setRevision(r => r + 1)}><RefreshCw size={17}/>{tr(loading ? 'Синхронизация…' : 'Обновить библиотеку')}</button></PageActions></div>
+    <label className="downloaded-filter"><input type="checkbox" checked={category === 'downloaded'} onChange={e => setCategory(e.target.checked ? 'downloaded' : 'all')}/>{tr("Показать только скачанное ")}<span>{tr("(")}{tr(downloadedCount)}{tr(")")}</span></label>
     {loading && <div className="library-loading" role="status" style={{minHeight: 128}}>
         <RefreshCw className="loading-spinner" size={24}/>
         <div style={{flex: 1, minWidth: 0}}>
@@ -380,8 +407,6 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
         <option value="title-asc">{tr("Название: А–Я")}</option><option value="title-desc">{tr("Название: Я–А")}</option><option value="kind">{tr("Тип материала")}</option><option value="engine-desc">{tr("Версия UE: сначала новые")}</option><option value="engine-asc">{tr("Версия UE: сначала старые")}</option><option value="downloaded">{tr("Сначала скачанные")}</option><option value="not-downloaded">{tr("Сначала нескачанные")}</option>
     </select></div>
     <EpicAuthError error={error}/>
-    {!loading && legacyVaultWarning && <p role="status" style={{color: 'var(--warning)'}}>{tr(legacyVaultWarning)}</p>}
-    {!loading && !!typeStats?.unresolved && <p role="status" style={{color: 'var(--warning)'}}>{tr(`Не удалось уточнить типы материалов: ${typeStats.unresolved}. Повторите обновление библиотеки.`)}</p>}
     {tr(!loading && loaded && !filtered.length && <div className="empty">{tr(category === 'downloaded' ? 'В Vault пока нет материалов, соответствующих фильтрам.' : 'Материалы не найдены.')}</div>)}
     <div className="library-items"><div className="fab-grid">{sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(item => {
         const packageIds = packagesByItem.get(item.id);
@@ -391,5 +416,6 @@ export function FabLibrary({ account, onLogin, onDownload, downloadBusy, downloa
             onVaultChanged={onVaultChanged} packageIds={packageIds} packageId={packageIds?.[0]}/>;
     })}</div></div>
     {tr(loaded && <nav className="pagination library-pagination" aria-label={tr("Навигация библиотеки")}><span>{tr("Найдено: ")}{tr(filtered.length)}{tr(" · Страница ")}{tr(currentPage + 1)}{tr(" из ")}{tr(pages)}</span><div className="pagination-controls"><button disabled={!currentPage} onClick={() => setPage(p => Math.max(0, p - 1))}>{tr("Назад")}</button><button disabled={currentPage >= pages - 1} onClick={() => setPage(p => Math.min(pages - 1, p + 1))}>{tr("Далее")}</button></div><label className="page-size">{tr("На странице")}<select aria-label={tr("Материалов на странице")} value={pageSize} onChange={e => { const n = Number(e.target.value); if ([24, 48, 96, 192].includes(n)) { setPageSize(n); setPreference('um-library-page-size', String(n)); } }}>{tr([24, 48, 96, 192].map(n => <option key={n} value={n}>{tr(n)}</option>))}</select></label></nav>)}
+    </div>
   </div>;
 }

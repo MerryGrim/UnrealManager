@@ -281,6 +281,9 @@ button:not(.fab-tile) { min-height:40px; line-height:20px; justify-content:cente
 .page-actions button { min-height:40px; white-space:nowrap; }
 .workspace-page>.content,.workspace-page>.library-view>.content { padding-top:0; }
 .library-summary { margin:0 0 16px; min-height:20px; }
+.library-source-tabs { flex:none; flex-wrap:wrap; margin-bottom:16px; }
+.library-source-panel { display:flex; flex:1; flex-direction:column; min-height:0; }
+.library-source-panel > :not(.library-items) { flex-shrink:0; }
 .page-description { margin:0 0 18px; }
 .workspace-page .settings>section:first-child,.workspace-page .redeem-panel { margin-top:0; }
 .home-hero { min-height:228px; gap:28px; padding:26px 30px; }
