@@ -1,5 +1,9 @@
 # Change notes
 
+## 0.9.20
+
+- Launching an engine from the engine list opens the Unreal Project Browser.
+
 ## 0.9.19
 
 - Sign in to Epic Games in an Unreal Manager window. Reload the page or cancel

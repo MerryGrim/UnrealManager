@@ -626,7 +626,9 @@ pub fn engine_launch(path: String, state: tauri::State<'_, EngineState>) -> Resu
     let bin=root.join("Engine/Binaries/Win64");
     let editor=[bin.join("UnrealEditor.exe"),bin.join("UE4Editor.exe")].into_iter().find(|p|p.is_file()).unwrap_or_else(||bin.join("UnrealEditor.exe"));
     no_links(&editor)?;
+    // An engine launch should open the Project Browser even when the editor remembers the last project.
     std::process::Command::new(editor)
+        .arg("-norecentproject")
         .current_dir(root)
         .spawn()
         .map_err(io)?;
