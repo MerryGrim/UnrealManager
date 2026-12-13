@@ -18,11 +18,12 @@ export type DiscoveryResult = {
     found: number; added: number; skipped: number; cancelled: boolean;
     limited: boolean; limitReason: 'depth' | 'entries' | 'time' | 'projects' | null; errors: string[];
 };
-export function ProjectsView({ projects, onProjects, initialLoading, onRemoved, active = true }: {
+export function ProjectsView({ projects, onProjects, initialLoading, onRemoved, onEngineChanged, active = true }: {
     projects: UnrealProject[];
     onProjects: (projects: UnrealProject[]) => void;
     initialLoading: boolean;
     onRemoved: (path: string) => void;
+    onEngineChanged: (path: string, association: string) => void;
     active?: boolean;
 }) {
     const [working, setWorking] = useState(false);
@@ -37,7 +38,7 @@ export function ProjectsView({ projects, onProjects, initialLoading, onRemoved, 
     const mounted = useRef(true), cancelLock = useRef(false), noticeId = useRef(0);
     const busy = working || initialLoading;
     const number = (value: number) => new Intl.NumberFormat(getLocale()).format(value);
-    const projectCards = useMemo(() => projects.map(project => <ProjectTile key={project.path} project={project} onError={setLaunchError} onRemoved={onRemoved}/>), [projects, onRemoved, getLocale()]);
+    const projectCards = useMemo(() => projects.map(project => <ProjectTile key={project.path} project={project} onError={setLaunchError} onRemoved={onRemoved} onEngineChanged={onEngineChanged}/>), [projects, onRemoved, onEngineChanged, getLocale()]);
     const notify = (text: string) => setNotice({ text, id: ++noticeId.current });
     useEffect(() => {
         mounted.current = true;

@@ -19,9 +19,9 @@ python -m http.server 4173 --bind 127.0.0.1 --directory docs
 
 Open `http://127.0.0.1:4173/`. Browser QA is covered by `verification/test-site.cjs` at repository root. Its requirements are development tools only.
 
-The page links to the Windows x64 installer and portable ZIP for `v0.9.23`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
+The page links to the Windows x64 installer and portable ZIP for `v0.9.24`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
 
-Version 0.9.23 improves engine release detection. The catalogue shows the final UE 5.9 build in Stable releases and earlier preview builds in Preview versions.
+Version 0.9.24 opens associated .uproject files directly in Unreal Editor. Right-click a file in Explorer or a project card to switch engine versions, launch the game or generate Visual Studio project files. The screenshot captions retain the original capture version.
 
 The home page shows the library and both downloads first, followed by features, the screenshot gallery, the key redemption workflow, system requirements and build links. The update dialog includes release notes and offers immediate download or deferral. Software rendering is the default. WebView2 acceleration can be enabled on restart, and animations are independently configurable.
 

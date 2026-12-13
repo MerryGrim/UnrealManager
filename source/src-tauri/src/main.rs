@@ -3,6 +3,11 @@
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let mode=args.next();
+    // Explorer actions never enter the update, single-instance or WebView paths.
+    // A running manager therefore stays in the background.
+    if let Some(status) = unreal_manager_lib::handle_project_command(mode.as_deref(), &mut args) {
+        std::process::exit(status);
+    }
     if mode.as_deref()==Some(std::ffi::OsStr::new("--repair-app-update")) {
         let repair_args:Vec<_>=args.collect();
         let journal=repair_args.first().map(std::path::PathBuf::from);

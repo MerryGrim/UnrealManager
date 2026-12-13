@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.24
+
+- Open associated `.uproject` files without starting the manager interface or raising a running instance. Match the requested engine, including registered custom builds, and offer a one-time choice for a missing or ambiguous version.
+- Add game mode, Visual Studio project file generation and engine version selection to both Explorer and project cards. Change the descriptor only after an explicit switch.
+
 ## 0.9.23
 
 - Show UE 5.9.0 build 61469031 in stable releases and keep both preview builds separate, including in existing offline catalogs.

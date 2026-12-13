@@ -8,6 +8,10 @@ mod download;
 mod window_behavior;
 mod webview_policy;
 mod project_association;
+mod project_descriptor;
+mod project_dialog;
+mod project_launch;
+pub use project_launch::handle_project_command;
 mod project_registry;
 mod project_discovery;
 mod project_scan_folders;
@@ -116,7 +120,7 @@ fn project_roots() -> Vec<PathBuf> {
 
 fn read_project(path: &Path) -> Option<UnrealProject> {
     let raw = fs::read_to_string(path).ok()?;
-    let descriptor: UProjectDescriptor = serde_json::from_str(&raw).unwrap_or(UProjectDescriptor { engine_association: None });
+    let descriptor: UProjectDescriptor = serde_json::from_str(raw.trim_start_matches('\u{feff}')).unwrap_or(UProjectDescriptor { engine_association: None });
     let name = path.file_stem()?.to_string_lossy().to_string();
     let modified_unix = fs::metadata(path).ok()
         .and_then(|m| m.modified().ok())
@@ -172,32 +176,15 @@ async fn scan_projects(state: tauri::State<'_, project_discovery::ProjectDiscove
     tauri::async_runtime::spawn_blocking(move || { let _operation = operation; let _scan = scan; scan_projects_local() }).await.map_err(|_| "Поиск проектов прерван.".to_string())
 }
 
-#[tauri::command]
-fn launch_project(path: String) -> Result<(), String> {
-    let project = PathBuf::from(&path);
-    if !project.is_file() || project.extension().and_then(|s|s.to_str()).is_none_or(|s|!s.eq_ignore_ascii_case("uproject")) || path.contains('\0') { return Err("Файл проекта .uproject не найден".into()); }
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        let file:Vec<u16>=project.as_os_str().encode_wide().chain([0]).collect();
-        let verb:Vec<u16>="open".encode_utf16().chain([0]).collect();
-        let result=unsafe{windows_sys::Win32::UI::Shell::ShellExecuteW(std::ptr::null_mut(),verb.as_ptr(),file.as_ptr(),std::ptr::null(),std::ptr::null(),1)} as isize;
-        if result<=32{return Err(format!("Windows не смогла открыть проект (код {result})"));}
-        return Ok(());
-    }
-
-    #[cfg(not(windows))]
-    { Err("Project launch is implemented for Windows in this alpha".into()) }
-}
-
 pub fn run() {
     use tauri::Manager;
     webview_policy::configure_environment();
     let mut context=tauri::generate_context!();
     // Config paths must be relative in Tauri; the builder accepts our resolved absolute path.
     for window in &mut context.config_mut().app.windows {window.create=false;window.data_directory=None;}
-    let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![app_update_apply::app_update_ui_ready,app_updates::app_update_settings_get,app_updates::app_update_settings_set,app_updates::app_update_check,app_updates::app_update_download,app_updates::app_update_clean_downloads,app_updates::app_update_apply,window_behavior::close_behavior_get,window_behavior::close_behavior_set,window_behavior::window_close_action,download::download_limit_get, download::download_limit_set,project_association::project_association_get,project_association::project_association_set,storage::vault_storage_get,storage::vault_storage_set,storage::settings_read,storage::settings_write,storage::storage_info,storage::clear_cache,ui_locale::set_ui_language,open_author_profile,engine::location::engine_resolve_location,engine::location::engine_adopt_location,engine::install::engine_register_managed,engine::delete::engine_delete_preview, engine::delete::engine_delete, engine::engine_discard, engine::resume::engine_resume_forget, engine::resume::engine_resume_tasks, engine::resume::engine_resume_prepare, engine::resume::engine_resume_legacy_prepare, engine::install::engine_pending, engine::install::engine_recover, engine::install::engine_install, engine::install::engine_cancel, engine::install::engine_pause, engine::engine_catalog, engine::engine_prepare, engine::engine_launch, scan_engines, scan_projects, launch_project, project_actions::reveal_project, project_actions::choose_project_location, project_actions::project_delete_preview, project_actions::delete_project,
+    let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![app_update_apply::app_update_ui_ready,app_updates::app_update_settings_get,app_updates::app_update_settings_set,app_updates::app_update_check,app_updates::app_update_download,app_updates::app_update_clean_downloads,app_updates::app_update_apply,window_behavior::close_behavior_get,window_behavior::close_behavior_set,window_behavior::window_close_action,download::download_limit_get, download::download_limit_set,project_association::project_association_get,project_association::project_association_set,storage::vault_storage_get,storage::vault_storage_set,storage::settings_read,storage::settings_write,storage::storage_info,storage::clear_cache,ui_locale::set_ui_language,open_author_profile,engine::location::engine_resolve_location,engine::location::engine_adopt_location,engine::install::engine_register_managed,engine::delete::engine_delete_preview, engine::delete::engine_delete, engine::engine_discard, engine::resume::engine_resume_forget, engine::resume::engine_resume_tasks, engine::resume::engine_resume_prepare, engine::resume::engine_resume_legacy_prepare, engine::install::engine_pending, engine::install::engine_recover, engine::install::engine_install, engine::install::engine_cancel, engine::install::engine_pause, engine::engine_catalog, engine::engine_prepare, engine::engine_launch, scan_engines, scan_projects,
+        project_launch::launch_project, project_launch::run_project_game, project_launch::generate_project_files,
+        project_launch::switch_project_engine, project_actions::reveal_project, project_actions::choose_project_location, project_actions::project_delete_preview, project_actions::delete_project,
         webview_policy::graphics_settings_get,webview_policy::graphics_settings_set,
         project_discovery::project_discovery_scan,project_discovery::project_discovery_cancel,
         project_scan_folders::list_scan_folders,project_scan_folders::set_scan_folders,project_scan_folders::refresh_projects,
@@ -206,8 +193,7 @@ pub fn run() {
         fab_details::fab_details, fab_details::fab_detail_image, fab_details::fab_open_listing,
         vault_queue::vault_queue_get,vault_queue::vault_queue_defer_active,vault_queue::vault_queue_cancel_active,vault_queue::vault_queue_pause_active,vault_queue::vault_queue_enqueue,vault_queue::vault_queue_resume,vault::vault_queue_install_preview,vault_queue::vault_queue_remove,vault_queue::vault_queue_reorder,vault_queue::vault_queue_set_paused,vault_queue::vault_queue_retry,vault::vault_discard,vault::transfers::vault_pause,vault::transfers::vault_resume_tasks,vault::transfers::vault_resume_prepare,vault::transfers::vault_resume_forget,vault::project_update::project_update_preview, vault::project_update::project_update_apply, vault::vault_epic_status, vault::vault_sync_epic, vault::vault_check_update, vault::vault_prepare, vault::vault_download, vault::vault_cancel, vault::vault_list, vault::vault_reveal, vault::vault_delete_preview, vault::vault_delete, vault::plugins_installed, vault::plugin_remove_engine, vault::vault_install_preview, vault::vault_prepared_preview, vault::vault_install];
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            project_association::handle_args(app,&args);
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.unminimize();
@@ -226,7 +212,6 @@ pub fn run() {
                 .data_directory(storage::root().join("WebView")).build()?;
             window_behavior::setup(app.handle())?;
             vault_queue::setup(app.handle());
-            project_association::handle_args(app.handle(),&std::env::args().collect::<Vec<_>>());
             Ok(())
         })
         .manage(epic::EpicState::default())

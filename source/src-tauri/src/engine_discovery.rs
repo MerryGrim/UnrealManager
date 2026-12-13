@@ -26,7 +26,7 @@ fn read_json(path: &Path, limit: u64) -> Option<serde_json::Value> {
 
 /// Keep the branch (major.minor) used by the component/Fab compatibility API.
 /// The full patch/changelist is read independently by the engine catalogue.
-fn installed_version(path: &Path) -> Option<(u32, u32, u32)> {
+pub(crate) fn installed_version(path: &Path) -> Option<(u32, u32, u32)> {
     let bin = path.join("Engine/Binaries/Win64");
     if !(bin.join("UnrealEditor.exe").is_file() || bin.join("UE4Editor.exe").is_file()) {
         return None;
@@ -101,16 +101,30 @@ fn registry_paths() -> Vec<PathBuf> {
             }
         }
     }
+    out.extend(custom_builds().into_iter().map(|(_, path)| path));
+    out
+}
+
+/// Source builds use the value name (often a GUID) as their EngineAssociation.
+#[cfg(windows)]
+pub(crate) fn custom_builds() -> Vec<(String, PathBuf)> {
+    use winreg::{enums::*, RegKey};
+    let mut out = Vec::new();
     if let Ok(key) =
         RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Epic Games\Unreal Engine\Builds")
     {
         for (name, _) in key.enum_values().take(MAX_ENTRIES_PER_DIRECTORY).flatten() {
-            if let Ok(path) = key.get_value::<String, _>(name) {
-                out.push(PathBuf::from(path));
+            if let Ok(path) = key.get_value::<String, _>(&name) {
+                out.push((name, PathBuf::from(path)));
             }
         }
     }
     out
+}
+
+#[cfg(not(windows))]
+pub(crate) fn custom_builds() -> Vec<(String, PathBuf)> {
+    Vec::new()
 }
 
 #[cfg(not(windows))]

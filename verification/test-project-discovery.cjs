@@ -13,8 +13,13 @@ const alpha={name:'Project Alpha',path:'X:/Fixture/Projects/Alpha/Alpha.uproject
 const beta={name:'Project Beta',path:'X:/Fixture/Chosen/Nested/Beta/Beta.uproject',engineAssociation:'5.8',modifiedUnix:20};
 const selectedRoot='X:/Fixture/Chosen',otherRoot='X:/Fixture/Other';
 async function fixtureInvoke(name,args={}){
- const f=window.fixture;window.calls.push({name,id:args.id,folder:args.folder,folders:args.folders?.slice(),hasProgress:!!args.onProgress});
+ const f=window.fixture;window.calls.push({name,path:args.path,id:args.id,folder:args.folder,folders:args.folders?.slice(),hasProgress:!!args.onProgress});
  if(name==='set_ui_language'||name==='settings_write')return;
+ if(f.projectActions){
+  if(name==='switch_project_engine')return new Promise((resolve,reject)=>{window.switchDialog={resolve,reject};});
+  if(name==='project_delete_preview')return args.path.slice(0,args.path.lastIndexOf('/'));
+  if(['reveal_project','run_project_game','generate_project_files','launch_project'].includes(name))return;
+ }
  if(name==='list_scan_folders'){
   if(f.loadError)throw Error(f.loadError);
   if(f.holdList)return new Promise((resolve,reject)=>window.pendingLists.push({resolve,reject}));
@@ -40,7 +45,8 @@ function fixtureClient(){
   useLanguage();const[projects,setProjects]=React.useState(window.fixture.projects||[]),[initialLoading,setInitialLoading]=React.useState(!!window.fixture.initialLoading),[active,setActive]=React.useState(true),[target,setTarget]=React.useState(null);
   window.replaceProjects=setProjects;window.setInitialLoading=setInitialLoading;window.setProjectPageActive=setActive;
   const accept=rows=>{window.acceptedLists.push(rows);setProjects(rows);};
-  return React.createElement(React.Fragment,null,React.createElement('header',{className:'fixture-actions',ref:setTarget}),React.createElement(PageActionsTarget.Provider,{value:active?target:null},React.createElement(ProjectsView,{projects,onProjects:accept,initialLoading,active,onRemoved:path=>setProjects(rows=>rows.filter(row=>row.path!==path))})));
+  const onEngineChanged=(path,engineAssociation)=>setProjects(rows=>rows.map(project=>project.path===path?{...project,engineAssociation}:project));
+  return React.createElement(React.Fragment,null,React.createElement('header',{className:'fixture-actions',ref:setTarget}),React.createElement(PageActionsTarget.Provider,{value:active?target:null},React.createElement(ProjectsView,{projects,onProjects:accept,initialLoading,active,onEngineChanged,onRemoved:path=>setProjects(rows=>rows.filter(row=>row.path!==path))})));
  }
  const tree=createRoot(document.getElementById('root'));window.unmount=()=>tree.unmount();tree.render(React.createElement(React.StrictMode,null,React.createElement(Harness)));
 }
@@ -73,6 +79,59 @@ async function main(){
  async function rowPaths(page){return page.locator('.project-scan-folder-list li span').allTextContents();}
  async function persisted(page){return page.evaluate(()=>window.fixture.folders.slice());}
  try{
+  {
+   const {page,context}=await open({projects:[alpha,beta],projectActions:true});
+   const tile=page.locator('.project-tile').first(),menu=page.getByRole('menu'),buttons=menu.getByRole('menuitem');
+   const rightClick=async()=>{await tile.click({button:'right'});await menu.waitFor();};
+   const versions=()=>page.locator('.project-version').allTextContents();
+   await tile.focus();await page.keyboard.press('Shift+F10');
+   assert.deepEqual(await buttons.allTextContents(),['Открыть','Запустить игру','Сменить версию Unreal Engine…','Создать файлы проекта Visual Studio','Перейти к расположению','Удалить проект']);
+   assert(await buttons.first().evaluate(e=>e===document.activeElement));
+   await page.keyboard.press('ArrowUp');assert(await buttons.last().evaluate(e=>e===document.activeElement));
+   await page.keyboard.press('Home');await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
+   await page.keyboard.press('Enter');await page.waitForFunction(()=>!!window.switchDialog);
+   assert(await tile.isDisabled());assert.equal(await callCount(page,'switch_project_engine'),1);
+   await page.evaluate(()=>window.switchDialog.resolve('5.9'));await flush(page);
+   assert.deepEqual(await versions(),['UE 5.9','UE 5.8']);
+   for(const cancel of [true,false]){
+    await rightClick();await buttons.nth(2).click();
+    await page.evaluate(cancel=>cancel?window.switchDialog.resolve(null):window.switchDialog.reject('Engine unavailable'),cancel);await flush(page);
+    assert.deepEqual(await versions(),['UE 5.9','UE 5.8']);assert(await tile.isEnabled());
+    if(!cancel)assert.equal(await page.getByRole('alert').innerText(),'Engine unavailable');
+   }
+   assert.equal(await callCount(page,'refresh_projects'),0);assert.equal(await callCount(page,'scan_projects'),0);
+   check('Keyboard menu, switch lock, one updated tile, no rescan, unchanged association on cancellation and failure');
+   for(const [index,command] of [[3,'generate_project_files'],[4,'reveal_project'],[5,'project_delete_preview'],[1,'run_project_game']]){
+    await rightClick();await buttons.nth(index).click();
+    assert.equal(await callCount(page,command),1);
+    if(index===5){await page.getByRole('dialog').waitFor();await page.keyboard.press('Escape');assert.equal(await callCount(page,'delete_project'),0);}
+   }
+   assert.equal(await callCount(page,'launch_project'),0);
+   await page.locator('.project-tile').last().dblclick();assert.equal(await callCount(page,'launch_project'),1);
+   const calls=await page.evaluate(()=>window.calls.filter(c=>c.path));
+   assert.equal(calls.length,8);assert(calls.every(c=>c.path===(c.name==='launch_project'?beta.path:alpha.path)));
+   check('Game, generation, folder, delete preview and editor use separate commands with exact project paths');
+   await close(context,page);
+  }
+  {
+   const {page,context}=await open({projects:[alpha]},{viewport:{width:365,height:240}});
+   const tile=page.locator('.project-tile'),menu=page.getByRole('menu');
+   for(const locale of ['ru','en','de','it','es','fr','zh','ja','ko']){
+    await page.evaluate(locale=>window.chooseLanguage(locale),locale);await flush(page);
+    await tile.evaluate(el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:364,clientY:239,button:2})));await menu.waitFor();
+    const rect=await menu.boundingBox();
+    assert(rect.x>=7&&rect.y>=7&&rect.x+rect.width<=358&&rect.y+rect.height<=233,locale+' menu fits viewport '+JSON.stringify(rect));
+    assert(await menu.evaluate(el=>el.scrollWidth===el.clientWidth));
+    for(const item of ['Запустить игру','Сменить версию Unreal Engine…','Создать файлы проекта Visual Studio']){
+     assert.equal(await menu.getByRole('menuitem',{name:text(item,locale),exact:true}).count(),1);
+    }
+    await page.keyboard.press('End');await flush(page);
+    assert(await menu.getByRole('menuitem').last().evaluate(e=>e===document.activeElement&&e.getBoundingClientRect().bottom<=240));
+    await page.keyboard.press('Escape');assert(await tile.evaluate(e=>e===document.activeElement));
+   }
+   check('Context menu stays visible at the lower right, scrolls internally and restores focus in all nine languages');
+   await close(context,page);
+  }
   {const{page,context}=await open({projects:[],initialLoading:true});await status(page).getByText('Обновляем список проектов…',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Папки проектов',exact:true}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'Обновить список',exact:true}).isDisabled(),true);assert.equal(await callCount(page,'refresh_projects'),0);assert.equal(await page.locator('.projects-discovery-help').count(),0);assert.equal(await page.getByText('Проекты не найдены',{exact:true}).count(),0);await page.evaluate(()=>window.setInitialLoading(false));await flush(page);check('Initial loading has visible feedback and never starts an implicit configured-root scan');await close(context,page);}
   {const{page,context}=await open({folders:[selectedRoot,otherRoot],projects:[alpha]});const form=await dialog(page);await form.getByText(selectedRoot,{exact:true}).waitFor();assert.deepEqual(await rowPaths(page),[selectedRoot,otherRoot]);assert.equal(await callCount(page,'refresh_projects'),0);assert.equal(await callCount(page,'choose_project_location'),0);await page.keyboard.press('Escape');await form.waitFor({state:'detached'});await page.getByRole('button',{name:'Папки проектов',exact:true}).evaluate(button=>{if(document.activeElement!==button)throw Error('Dialog did not return focus to its opener');});assert.deepEqual(await persisted(page),[selectedRoot,otherRoot]);check('Configured defaults are displayed without scanning and Escape restores opener focus without saving');await close(context,page);}
   {const{page,context}=await open({folders:[selectedRoot],holdList:true});const form=await dialog(page);await form.getByText('Загружаем папки…',{exact:true}).waitFor();assert.equal(await form.getByRole('button',{name:'Сохранить',exact:true}).isDisabled(),true);await page.evaluate(()=>{window.fixture.holdList=false;for(const pending of window.pendingLists.splice(0))pending.resolve(window.fixture.folders.slice());});await form.getByText(selectedRoot,{exact:true}).waitFor();assert.equal(await form.getByRole('button',{name:'Сохранить',exact:true}).isEnabled(),true);check('Delayed preference loading cannot save an unconfirmed empty list');await close(context,page);}

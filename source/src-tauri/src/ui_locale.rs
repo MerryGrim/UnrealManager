@@ -7,7 +7,12 @@ pub(crate) fn language()->&'static str {
 #[tauri::command]
 pub fn set_ui_language(app:tauri::AppHandle,language:String)->Result<(),String>{
     let index=LANGUAGES.iter().position(|x|*x==language).ok_or("Unsupported language")?;
-    LANGUAGE.store(index,Ordering::Relaxed);crate::window_behavior::refresh_menu(&app);Ok(())
+    LANGUAGE.store(index,Ordering::Relaxed);
+    crate::window_behavior::refresh_menu(&app);
+    // Existing installations get new Explorer verbs on their next regular start.
+    // A locked registry must not prevent the UI from changing language.
+    let _ = crate::project_association::refresh_if_enabled();
+    Ok(())
 }
 pub fn caption(key:&str)->&'static str {
     let values=match key {
