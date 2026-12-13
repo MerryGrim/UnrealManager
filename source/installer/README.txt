@@ -1,4 +1,4 @@
-Unreal Manager 0.9.24 — Nyanma
+Unreal Manager 0.9.25 — Nyanma
 https://github.com/MerryGrim
 
 Release information, downloads and signed application updates:
@@ -15,6 +15,13 @@ beside the executable. Use a writable folder and move the whole folder together.
 The Epic session is protected by Windows DPAPI; sign in again on another PC/user.
 Microsoft WebView2 Runtime must be installed. The Inno installer installs it if
 missing; its bootstrapper needs Internet access.
+
+Windows 11 x64 context menu
+Enable the commands under Settings > Projects. The experimental menu is built in.
+The first opt-in requires administrator approval to install the unsigned
+component for all users. Each user enables the commands separately. Turning
+them off hides the commands and keeps the component installed. Double-click
+associations are independent. After moving Portable, enable the menu again.
 
 Rendering and runtime requirements
 WebView2 uses software rendering: GPU acceleration and GPU compositing are

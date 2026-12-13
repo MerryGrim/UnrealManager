@@ -74,6 +74,7 @@ const appCore = core.replace(" throw Error('Unexpected updater UI command: '+com
  if(command==='vault_storage_get')return {vaultPath:'X:/Fixture/Vault',keepEngineBackup:false};
  if(command==='storage_info')return {dataPath:'X:/Fixture/Data',settingsPath:'X:/Fixture/Data/Settings',cachePath:'X:/Fixture/Data/Cache',cacheBytes:1048576};
  if(command==='project_association_get')return {enabled:false,windowsChoiceRequired:false};
+ if(command==='explorer_menu_get')return {supported:true,enabled:false,installed:false,requiresAdmin:true};
  window.unexpectedSettingsCalls.push(command);throw Error('Unexpected full-App settings command: '+command);`);
 
 async function main() {
@@ -140,7 +141,7 @@ async function main() {
       assert.equal(await categories.getAttribute('aria-label'), 'Разделы настроек');
       assert.equal(await selected('Интерфейс'), 'true');
       await page.getByRole('heading', { name: 'Графика интерфейса', exact: true }).waitFor();
-      for (const command of ['download_limit_get', 'vault_storage_get', 'storage_info', 'project_association_get']) assert.equal(await callCount(command), 0, `${command} stays lazy`);
+      for (const command of ['download_limit_get', 'vault_storage_get', 'storage_info', 'project_association_get', 'explorer_menu_get']) assert.equal(await callCount(command), 0, `${command} stays lazy`);
       await page.screenshot({ path: path.join(evidence, 'settings-interface-desktop.png') });
       await category('Загрузки').click();
       const limit = page.getByLabel('Ограничение скорости скачивания', { exact: true });

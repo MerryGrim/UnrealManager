@@ -10,6 +10,7 @@ const core=`export class Channel{};export async function invoke(name,args={}){
  if(name==='vault_storage_get')return {vaultPath:'X:/Fixture/Vault',keepEngineBackup:false};
  if(name==='storage_info')return {dataPath:'X:/Fixture/Data',settingsPath:'X:/Fixture/Data/Settings',cachePath:'X:/Fixture/Data/Cache',cacheBytes:0};
  if(name==='project_association_get')return {enabled:false,windowsChoiceRequired:false};
+ if(name==='explorer_menu_get')return {supported:true,enabled:false,installed:false,requiresAdmin:true};
  throw Error('Unexpected native call: '+name);
 }`;
 (async()=>{

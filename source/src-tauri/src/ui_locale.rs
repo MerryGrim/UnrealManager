@@ -12,6 +12,7 @@ pub fn set_ui_language(app:tauri::AppHandle,language:String)->Result<(),String>{
     // Existing installations get new Explorer verbs on their next regular start.
     // A locked registry must not prevent the UI from changing language.
     let _ = crate::project_association::refresh_if_enabled();
+    crate::explorer_menu::refresh_labels();
     Ok(())
 }
 pub fn caption(key:&str)->&'static str {

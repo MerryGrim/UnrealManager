@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.9.24"
+  #define AppVersion "0.9.25"
 #endif
 #ifndef OutputRoot
   #define OutputRoot SourcePath + "..\..\Releases\" + AppVersion

@@ -8,6 +8,8 @@ mod download;
 mod window_behavior;
 mod webview_policy;
 mod project_association;
+mod explorer_menu;
+pub use explorer_menu::install_embedded_package;
 mod project_descriptor;
 mod project_dialog;
 mod project_launch;
@@ -183,6 +185,7 @@ pub fn run() {
     // Config paths must be relative in Tauri; the builder accepts our resolved absolute path.
     for window in &mut context.config_mut().app.windows {window.create=false;window.data_directory=None;}
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![app_update_apply::app_update_ui_ready,app_updates::app_update_settings_get,app_updates::app_update_settings_set,app_updates::app_update_check,app_updates::app_update_download,app_updates::app_update_clean_downloads,app_updates::app_update_apply,window_behavior::close_behavior_get,window_behavior::close_behavior_set,window_behavior::window_close_action,download::download_limit_get, download::download_limit_set,project_association::project_association_get,project_association::project_association_set,storage::vault_storage_get,storage::vault_storage_set,storage::settings_read,storage::settings_write,storage::storage_info,storage::clear_cache,ui_locale::set_ui_language,open_author_profile,engine::location::engine_resolve_location,engine::location::engine_adopt_location,engine::install::engine_register_managed,engine::delete::engine_delete_preview, engine::delete::engine_delete, engine::engine_discard, engine::resume::engine_resume_forget, engine::resume::engine_resume_tasks, engine::resume::engine_resume_prepare, engine::resume::engine_resume_legacy_prepare, engine::install::engine_pending, engine::install::engine_recover, engine::install::engine_install, engine::install::engine_cancel, engine::install::engine_pause, engine::engine_catalog, engine::engine_prepare, engine::engine_launch, scan_engines, scan_projects,
+        explorer_menu::explorer_menu_get, explorer_menu::explorer_menu_set,
         project_launch::launch_project, project_launch::run_project_game, project_launch::generate_project_files,
         project_launch::switch_project_engine, project_actions::reveal_project, project_actions::choose_project_location, project_actions::project_delete_preview, project_actions::delete_project,
         webview_policy::graphics_settings_get,webview_policy::graphics_settings_set,

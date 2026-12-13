@@ -7,7 +7,7 @@ Buildless static GitHub Pages site. Publish this directory with the repository's
 - `app.js`: language and theme preferences, accessible System/Light/Dark segmented buttons, metadata, and shareable `?lang=ru&theme=light#features` links.
 - `styles.css`: responsive dark and light themes, with no animation or external fonts.
 - `assets/um-mark.svg`: original project mark.
-- `assets/screenshots/*.webp`: the actual React interface with fictional demonstration data and English locale. All seven screenshots use the 0.9.23 renderer and synthetic fixtures. Screenshots do not verify real Epic/Fab transfers or activations. See the repository's `THIRD_PARTY_NOTICES.md` for scope and attribution.
+- `assets/screenshots/*.webp`: ten English screenshots with fictional data. The three project views show version 0.9.25. The other seven show 0.9.23. Screenshots do not verify real Epic/Fab transfers or activations. See the repository's `THIRD_PARTY_NOTICES.md` for scope and attribution.
 
 The website does not include analytics, external requests, a framework, or a package manager runtime. Language and theme are saved in browser local storage when available. The system theme follows the operating system's preference. All copy, image descriptions, control labels, and page metadata are translated.
 
@@ -19,13 +19,15 @@ python -m http.server 4173 --bind 127.0.0.1 --directory docs
 
 Open `http://127.0.0.1:4173/`. Browser QA is covered by `verification/test-site.cjs` at repository root. Its requirements are development tools only.
 
-The page links to the Windows x64 installer and portable ZIP for `v0.9.24`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
+The page links to the Windows x64 installer and portable ZIP for `v0.9.25`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
 
-Version 0.9.24 opens associated .uproject files directly in Unreal Editor. Right-click a file in Explorer or a project card to switch engine versions, launch the game or generate Visual Studio project files. The screenshot captions retain the original capture version.
+Version 0.9.25 adds an optional Windows 11 context menu for `.uproject` files under Settings → Projects. Both editions include the experimental unsigned extension. Windows requires administrator approval for first-time installation for all users. Each account can show or hide the commands separately, independently of the double-click association.
+
+Use `verification/capture-public-screenshots.cjs --projects` for the two project views rendered by React. The third image shows the real native `project_dialog::choose` dialog, captured on an isolated desktop with a fictional project and engine entries. The dialog was cancelled. The screenshots do not demonstrate Explorer registration.
 
 The home page shows the library and both downloads first, followed by features, the screenshot gallery, the key redemption workflow, system requirements and build links. The update dialog includes release notes and offers immediate download or deferral. Software rendering is the default. WebView2 acceleration can be enabled on restart, and animations are independently configurable.
 
-Regenerate the four interface captures with `verification/capture-public-screenshots.cjs` and the three key redemption captures with `verification/capture-redemption-screenshots.cjs`. They use local fictional accounts and simulated data. The update example is illustrative. The scripts do not activate real keys or access personal content. Run `verification/test-site.cjs` to check translations, layout, file metadata and download URLs. The site does not perform updates.
+Regenerate the four older interface captures with `verification/capture-public-screenshots.cjs` and the three key redemption captures with `verification/capture-redemption-screenshots.cjs`. They use local fictional accounts and simulated data. The update example is illustrative. The scripts do not activate real keys or access personal content. Run `verification/test-site.cjs` to check translations, layout, file metadata and download URLs. The site does not perform updates.
 
 ## Historical release notes
 

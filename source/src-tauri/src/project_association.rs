@@ -39,7 +39,7 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn titles(language: &str) -> [&'static str; 3] {
+pub(crate) fn titles(language: &str) -> [&'static str; 3] {
     match language {
         "ru" => [
             "Запустить игру",
@@ -170,7 +170,7 @@ fn remove_menu(program: &RegKey, exe: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn notify_shell() {
+pub(crate) fn notify_shell() {
     use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
     unsafe {
         SHChangeNotify(

@@ -3,6 +3,12 @@
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let mode=args.next();
+    // The elevated broker accepts no paths or deployment options from the caller.
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--install-explorer-menu")) {
+        if args.next().is_some() { std::process::exit(2); }
+        if unreal_manager_lib::install_embedded_package().is_err() { std::process::exit(1); }
+        return;
+    }
     // Explorer actions never enter the update, single-instance or WebView paths.
     // A running manager therefore stays in the background.
     if let Some(status) = unreal_manager_lib::handle_project_command(mode.as_deref(), &mut args) {

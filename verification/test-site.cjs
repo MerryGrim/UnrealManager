@@ -21,7 +21,11 @@ const prefix = '/UnrealManager/';
 const releaseVersion = require('../source/package.json').version;
 // Existing demo captures must keep their actual version when links move to a new release.
 const captureVersion = '0.9.23';
+const projectCaptureVersion = '0.9.25';
 const screenshotDefinitions=Object.fromEntries([
+  ['explorer-settings',{width:1360,height:850,version:projectCaptureVersion}],
+  ['project-menu',{width:960,height:600,version:projectCaptureVersion}],
+  ['switch-version',{width:656,height:322,version:projectCaptureVersion}],
   ...['engines','library','downloads','settings'].map(name=>[name,{width:1280,height:800,version:captureVersion}]),
   ...['redemption-review','redemption-wait','redemption-results'].map(name=>[name,{width:1440,height:900,version:captureVersion}]),
 ]);
@@ -149,6 +153,9 @@ async function validateLocale(page,locale) {
   assert.match(await page.locator('[data-i18n="enginesCaptionDetail"]').textContent(),/UE 5\.9/);
   const copy = await page.evaluate(locale=>globalThis.UM_TRANSLATIONS[locale],locale);
   assert(copy.downloadNote.includes(releaseVersion));
+  assert(copy.screenshotNote.includes(projectCaptureVersion));
+  assert(copy.menuSettingsTitle.includes('Windows 11'));
+  assert(copy.projectSwitchBody.includes('.uproject'));
   for (const key of ['screenshotNote','batchDemoTag','actualInterface','batchReviewAlt','batchWaitAlt','batchResultsAlt']) {
     assert(copy[key].includes(captureVersion),locale+' '+key+' keeps the capture version');
   }
@@ -245,8 +252,8 @@ async function main() {
         assert(layout.width<=layout.viewport+1,`horizontal overflow: ${JSON.stringify(layout)}`);
         assert(layout.images.every(image=>image.loaded),'all image assets must load');
         const screenshots=layout.images.filter(image=>image.src.includes('/screenshots/'));
-        assert.equal(screenshots.length,7);
-        assert.deepEqual(screenshots.map(image=>path.basename(image.src,'.webp')).sort(),Object.keys(screenshotDefinitions).sort(),'all seven current demo images remain distinct');
+        assert.equal(screenshots.length,10);
+        assert.deepEqual(screenshots.map(image=>path.basename(image.src,'.webp')).sort(),Object.keys(screenshotDefinitions).sort(),'all ten current demo images remain distinct');
         assert(screenshots.every(image=>{const expected=screenshotDefinitions[path.basename(image.src,'.webp')];return image.width===expected.width&&image.height===expected.height;}),'published screenshot dimensions by provenance category');
         assert.equal(await page.locator('#key-activation[aria-labelledby="key-activation-title"] .batch-steps li').count(),3);
         assert.equal((await page.locator('.batch-limit strong').innerText()).replace(/\s/g,''),'≤100');
@@ -270,12 +277,12 @@ async function main() {
     try{
       const page=await value.newPage();await go(page,'?lang=en&theme=dark');
       for(const selector of ['.primary-nav a[href="#key-activation"]','.hero-batch-link']){await page.locator(selector).focus();await page.keyboard.press('Enter');assert.equal(new URL(page.url()).hash,'#key-activation');const heading=await page.locator('#key-activation-title').boundingBox();assert(heading&&heading.y>=-1&&heading.y<900,'Keyboard batch anchor must reveal its heading');}
-      const links=page.locator('a:has(img[src*="/screenshots/"])');assert.equal(await links.count(),7);
+      const links=page.locator('a:has(img[src*="/screenshots/"])');assert.equal(await links.count(),10);
       for(const link of await links.all()){assert.equal(await link.getAttribute('target'),'_blank');assert((await link.getAttribute('rel')||'').split(/\s+/).includes('noopener'));assert.equal(await link.getAttribute('href'),await link.locator('img').getAttribute('src'));}
       const copy=await page.evaluate(()=>globalThis.UM_TRANSLATIONS.en);assert(/confirm/i.test(copy.batchStep2Body)&&/confirm/i.test(copy.batchStep3Title));assert(/only ready/i.test(copy.batchStep3Body));assert(/already.used.*not/i.test(copy.batchBenefitUsed));assert(/two.second/i.test(copy.batchBenefitPacing));assert(/safe retry/i.test(copy.batchWaitBody));assert(/unknown.*never.*blindly/i.test(copy.batchSafety));assert(/fictional/i.test(copy.batchNote));assert(/64\s*KiB/i.test(copy.batchLimitDetail));
       const policyText=[copy.batchBenefitPacing,copy.batchWaitBody,copy.batchSafety].join(' ');assert(!/(?:official|Epic).{0,30}(?:only|hard limit|maximum).{0,12}\b10\b/i.test(policyText),'Do not describe the client grouping as an official Epic hard limit');
       const nativePath=path.resolve(__dirname,'../source/src-tauri/src/epic_redeem_batch.rs'),native=fs.readFileSync(nativePath,'utf8');assert(/INTER_REQUEST_DELAY\s*:\s*Duration\s*=\s*Duration::from_secs\(2\)/.test(native));assert(/batch_size:10,batch_pause:Duration::from_secs\(60\)/.test(native));
-      return{nativePolicySource:{path:'source/src-tauri/src/epic_redeem_batch.rs',sha256:sha(Buffer.from(native)),twoSecondSpacing:true,clientGroupSize:10,clientPauseSeconds:60,scope:'Read-only source-default guard; no native/API execution or official quota claim.'},fullsizeLinks:7,keyboardBatchAnchors:2};
+      return{nativePolicySource:{path:'source/src-tauri/src/epic_redeem_batch.rs',sha256:sha(Buffer.from(native)),twoSecondSpacing:true,clientGroupSize:10,clientPauseSeconds:60,scope:'Read-only source-default guard; no native/API execution or official quota claim.'},fullsizeLinks:10,keyboardBatchAnchors:2};
     }finally{await closeContext(value);}
   });
 

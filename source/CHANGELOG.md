@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.25
+
+- Add an independent Windows 11 context menu checkbox under Settings → Projects. Setup and Portable both include the Explorer extension. Turning the option off hides the commands for the current user and retains the component for reuse.
+- The optional extension is experimental and off by default. Its unsigned package requires administrator approval on first use and installs for all users. Each account opts in separately. Existing double-click associations are unchanged.
+
 ## 0.9.24
 
 - Open associated `.uproject` files without starting the manager interface or raising a running instance. Match the requested engine, including registered custom builds, and offer a one-time choice for a missing or ambiguous version.

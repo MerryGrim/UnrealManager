@@ -24,6 +24,7 @@ const sharpPath = process.env.UM_SHARP_MODULE || require.resolve('sharp', {
 });
 const sharp = require(sharpPath);
 
+const projectScreens = process.argv.includes('--projects');
 const GiB = 1024 ** 3;
 const demoItems = [
   ['landscape', 'Demo Landscape Study', 'Asset', 'Nature', '#71918d'],
@@ -90,7 +91,11 @@ export async function invoke(name,args={}) {
   switch(name) {
     case 'epic_status':return {signedIn:true,displayName:'Demo User'};
     case 'scan_engines':return engines;
-    case 'scan_projects':return [{name:'Demo Studio',path:'X:/Fixture/Demo/Projects/DemoStudio/DemoStudio.uproject',engineAssociation:'5.7',modifiedUnix:1792368000}];
+    case 'scan_projects':return ['Demo Studio','Lumen House','Forest Trail','Night Market'].map((name,i)=>({
+      name,path:'X:/Demo/'+name+'/'+name+'.uproject',engineAssociation:['5.7','5.8','5.9'][i%3],modifiedUnix:1792368000-i
+    }));
+    case 'list_scan_folders':return [];
+    case 'explorer_menu_get':return {enabled:false,supported:true,installed:false,requiresAdmin:true};
     case 'engine_catalog':return ${JSON.stringify(catalog)};
     case 'engine_pending':case 'engine_resume_tasks':return [];
     case 'vault_list':return packages;
@@ -170,7 +175,8 @@ async function main() {
     await page.getByRole('button',{name:'Account menu',exact:true}).waitFor();
     const captures=[];
     async function capture(name) {
-      await page.mouse.move(1275,795);
+      const {width,height} = page.viewportSize();
+      await page.mouse.move(width-1,height-1);
       await page.evaluate(async()=>{await document.fonts.ready;await Promise.all(Array.from(document.images).map(image=>image.complete?undefined:new Promise(resolve=>{image.onload=resolve;image.onerror=resolve;})));});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       assert.deepEqual(await page.evaluate(()=>window.unexpectedDemoCalls),[]);
@@ -180,35 +186,49 @@ async function main() {
       await page.screenshot({path:png,animations:'disabled'});
       await sharp(png).webp({lossless:true,effort:6}).toFile(webp);
       const metadata=await sharp(webp).metadata();
-      assert.equal(metadata.width,1280);assert.equal(metadata.height,800);
-      captures.push({name,width:1280,height:800,locale:'en',theme:'dark',publicFile:path.relative(path.join(__dirname,'..'),webp).replaceAll('\\','/'),sha256:createHash('sha256').update(fs.readFileSync(webp)).digest('hex')});
-      console.log(`Captured ${name}: 1280x800 lossless WebP`);
+      assert.equal(metadata.width,width);assert.equal(metadata.height,height);
+      captures.push({name,width,height,locale:'en',theme:'dark',publicFile:path.relative(path.join(__dirname,'..'),webp).replaceAll('\\','/'),sha256:createHash('sha256').update(fs.readFileSync(webp)).digest('hex')});
+      console.log(`Captured ${name}: ${width}x${height} lossless WebP`);
     }
-    await page.getByRole('button',{name:'Engines',exact:true}).click();
-    await page.getByRole('button',{name:'Available',exact:true}).click();
-    await page.getByRole('button',{name:'Install Unreal Engine 5.9.0',exact:true}).waitFor();
-    assert.equal(await page.locator('.engine-channel-tabs button[aria-pressed=true]').innerText(),'Stable releases');
-    await capture('engines');
-    await page.getByRole('button',{name:'Library',exact:true}).click();
-    await page.locator('.fab-tile').last().waitFor();
-    await page.waitForFunction(()=>document.querySelectorAll('.fab-cover img').length>=6);
-    await capture('library');
-    await page.locator('.workspace-footer button').first().click();
-    await page.locator('.vault-queue-active').waitFor();
-    assert.equal(await page.locator('.vault-queue-row').count(),2);
-    await page.locator('.vault-queue-active').getByRole('button',{name:'Pause',exact:true}).waitFor();
-    await capture('downloads');
-    await page.getByRole('button',{name:'Settings',exact:true}).click();
-    await page.getByRole('tab',{name:'App updates',exact:true}).waitFor();
-    await page.evaluate(()=>window.showSampleUpdate());
-    await page.locator('.app-update-notice').waitFor();
-    assert.equal(await page.locator('.app-update-notice .release-bullet').count(),3);
-    await capture('settings');
+    if (projectScreens) {
+      await page.setViewportSize({width:960,height:600});
+      await page.getByRole('button',{name:'Projects',exact:true}).click();
+      await page.locator('.project-tile').filter({hasText:'Demo Studio'}).click({button:'right',position:{x:178,y:44}});
+      await page.locator('.project-context-menu').getByRole('menuitem',{name:/Switch Unreal Engine/}).focus();
+      await capture('project-menu');
+      await page.keyboard.press('Escape');
+      await page.setViewportSize({width:1360,height:850});
+      await page.getByRole('button',{name:'Settings',exact:true}).click();
+      await page.getByRole('tab',{name:'Projects',exact:true}).click();
+      await page.getByRole('checkbox',{name:/Commands in the Windows 11/}).waitFor();
+      await capture('explorer-settings');
+    } else {
+      await page.getByRole('button',{name:'Engines',exact:true}).click();
+      await page.getByRole('button',{name:'Available',exact:true}).click();
+      await page.getByRole('button',{name:'Install Unreal Engine 5.9.0',exact:true}).waitFor();
+      assert.equal(await page.locator('.engine-channel-tabs button[aria-pressed=true]').innerText(),'Stable releases');
+      await capture('engines');
+      await page.getByRole('button',{name:'Library',exact:true}).click();
+      await page.locator('.fab-tile').last().waitFor();
+      await page.waitForFunction(()=>document.querySelectorAll('.fab-cover img').length>=6);
+      await capture('library');
+      await page.locator('.workspace-footer button').first().click();
+      await page.locator('.vault-queue-active').waitFor();
+      assert.equal(await page.locator('.vault-queue-row').count(),2);
+      await page.locator('.vault-queue-active').getByRole('button',{name:'Pause',exact:true}).waitFor();
+      await capture('downloads');
+      await page.getByRole('button',{name:'Settings',exact:true}).click();
+      await page.getByRole('tab',{name:'App updates',exact:true}).waitFor();
+      await page.evaluate(()=>window.showSampleUpdate());
+      await page.locator('.app-update-notice').waitFor();
+      assert.equal(await page.locator('.app-update-notice .release-bullet').count(),3);
+      await capture('settings');
+    }
     fs.writeFileSync(path.join(evidenceDirectory,'capture-manifest.json'),JSON.stringify({
       capturedAt:new Date().toISOString(),sourceRoot:root,
       method:'Actual React App with mocked Tauri commands, fabricated account/library/projects/paths and simulated transfer; no Epic service or native app used.',
       artwork:'Self-authored static SVG demo placeholders, not Fab product artwork.',
-      release:sampleRelease.version,theme:'dark',
+      release:require('../source/package.json').version,sampleUpdate:projectScreens?null:sampleRelease.version,theme:'dark',
       softwareBrowserArguments:browserLaunchOptions.args,
       actualGpuActivity:'Not measured. Browser configuration is not hardware telemetry.',
       requests,errors,captures,
