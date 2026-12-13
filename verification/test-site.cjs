@@ -20,8 +20,8 @@ const docsRoot = fs.realpathSync(path.resolve(__dirname, '..', 'docs'));
 const prefix = '/UnrealManager/';
 const releaseVersion = require('../source/package.json').version;
 const screenshotDefinitions=Object.fromEntries([
-  ...['engines','library','downloads','settings'].map(name=>[name,{width:1280,height:800,version:'0.9.0'}]),
-  ...['redemption-review','redemption-wait','redemption-results'].map(name=>[name,{width:1440,height:900,version:'0.9.8'}]),
+  ...['engines','library','downloads','settings'].map(name=>[name,{width:1280,height:800,version:releaseVersion}]),
+  ...['redemption-review','redemption-wait','redemption-results'].map(name=>[name,{width:1440,height:900,version:releaseVersion}]),
 ]);
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const screenshotArtifacts=[];
@@ -73,7 +73,7 @@ function validateScreenshotArtifacts(){
   assert(path.isAbsolute(manifestPath)&&path.resolve(manifestPath).startsWith(currentDirectory+path.sep),'Capture manifest must be private current evidence');
   const raw=fs.readFileSync(manifestPath);assert(raw.length<=2*1024*1024);const digest=sha(raw),expectedHash=process.env.UM_BATCH_CAPTURE_MANIFEST_SHA256;
   if(expectedHash){assert(/^[a-f0-9]{64}$/.test(expectedHash));assert.equal(digest,expectedHash,'Pinned capture manifest changed');}
-  const manifest=JSON.parse(raw.toString('utf8').replace(/^\uFEFF/,''));assert(manifest.passed&&manifest.version==='0.9.8'&&manifest.mockedNative===true&&manifest.syntheticData===true&&manifest.nativeAppExecuted===false&&manifest.realAccountAccess===false&&manifest.realEpicActivationVerified===false&&manifest.realAccountOrKeyFileAccess===false,'Capture scope is not the approved synthetic React fixture');
+  const manifest=JSON.parse(raw.toString('utf8').replace(/^\uFEFF/,''));assert(manifest.passed&&manifest.version===releaseVersion&&manifest.mockedNative===true&&manifest.syntheticData===true&&manifest.nativeAppExecuted===false&&manifest.realAccountAccess===false&&manifest.realEpicActivationVerified===false&&manifest.realAccountOrKeyFileAccess===false,'Capture scope is not the approved synthetic React fixture');
   assert(Array.isArray(manifest.externalRequests)&&manifest.externalRequests.length===0&&Array.isArray(manifest.errors)&&manifest.errors.length===0,'Capture reported external requests or errors');assert(manifest.checks.every(check=>check.passed));
   assert.equal(sha(fs.readFileSync(path.join(__dirname,'capture-redemption-screenshots.cjs'))),manifest.captureScriptSHA,'Capture generator changed');
   assert(Array.isArray(manifest.sourceFiles)&&manifest.sourceFiles.length>0);for(const row of manifest.sourceFiles){assert(typeof row.path==='string'&&row.path.startsWith('source/')&&!row.path.split('/').includes('..')&&/^[a-f0-9]{64}$/.test(row.sha256),'Capture source reference invalid');assert.equal(sha(fs.readFileSync(path.resolve(__dirname,'..',row.path))),row.sha256,'React source changed after capture: '+row.path);}
@@ -141,7 +141,7 @@ async function closeContext(value) {
 async function validateLocale(page,locale) {
   const expected=locales[locale];
   assert.equal(await page.locator('html').getAttribute('lang'),expected.html,`${locale}: html lang`);
-  assert.match(await page.locator('[data-i18n="previewNote"]').textContent(),/UE Marketplace/);
+  assert.match(await page.locator('[data-i18n="previewNote"]').textContent(),/UE 5\.9/);
   assert.match(await page.locator('[data-i18n="libraryDescription"]').textContent(),/UE Marketplace/);
   assert.equal(await page.title(),expected.title,`${locale}: title`);
   assert.equal(await page.locator('#language').inputValue(),locale);
@@ -234,11 +234,11 @@ async function main() {
         assert(layout.images.every(image=>image.loaded),'all image assets must load');
         const screenshots=layout.images.filter(image=>image.src.includes('/screenshots/'));
         assert.equal(screenshots.length,7);
-        assert.deepEqual(screenshots.map(image=>path.basename(image.src,'.webp')).sort(),Object.keys(screenshotDefinitions).sort(),'the four earlier and three current demo images remain distinct');
+        assert.deepEqual(screenshots.map(image=>path.basename(image.src,'.webp')).sort(),Object.keys(screenshotDefinitions).sort(),'all seven current demo images remain distinct');
         assert(screenshots.every(image=>{const expected=screenshotDefinitions[path.basename(image.src,'.webp')];return image.width===expected.width&&image.height===expected.height;}),'published screenshot dimensions by provenance category');
         assert.equal(await page.locator('#key-activation[aria-labelledby="key-activation-title"] .batch-steps li').count(),3);
         assert.equal((await page.locator('.batch-limit strong').innerText()).replace(/\s/g,''),'≤100');
-        assert.equal(await page.locator('.batch-captures figure').count(),2);
+        assert.equal(await page.locator('.batch-captures figure').count(),3);
         if((viewport.name==='desktop'&&((locale==='ru'&&theme==='dark')||(locale==='en'&&theme==='light')))||(viewport.name==='mobile'&&locale==='ru'&&theme==='dark')){
           await page.screenshot({path:path.join(outputDirectory,`${viewport.name}-${locale}-${theme}.png`),animations:'disabled'});
         }
@@ -260,7 +260,7 @@ async function main() {
       for(const selector of ['.primary-nav a[href="#key-activation"]','.hero-batch-link']){await page.locator(selector).focus();await page.keyboard.press('Enter');assert.equal(new URL(page.url()).hash,'#key-activation');const heading=await page.locator('#key-activation-title').boundingBox();assert(heading&&heading.y>=-1&&heading.y<900,'Keyboard batch anchor must reveal its heading');}
       const links=page.locator('a:has(img[src*="/screenshots/"])');assert.equal(await links.count(),7);
       for(const link of await links.all()){assert.equal(await link.getAttribute('target'),'_blank');assert((await link.getAttribute('rel')||'').split(/\s+/).includes('noopener'));assert.equal(await link.getAttribute('href'),await link.locator('img').getAttribute('src'));}
-      const copy=await page.evaluate(()=>globalThis.UM_TRANSLATIONS.en);assert(/confirm/i.test(copy.batchStep2Body)&&/confirm/i.test(copy.batchStep3Title));assert(/only ready/i.test(copy.batchStep3Body));assert(/already.used.*not/i.test(copy.batchBenefitUsed));assert(/two.second/i.test(copy.batchBenefitPacing));assert(/safe retry/i.test(copy.batchWaitBody));assert(/unknown.*never.*blindly/i.test(copy.batchSafety));assert(/fictional/i.test(copy.batchNote));assert(/64\s*KiB/i.test(copy.batchLimitDetail));assert(copy.screenshotNote.includes('0.9.0'));assert(copy.batchDemoTag.includes('0.9.8'));assert(copy.actualInterface.includes('0.9.0'));
+      const copy=await page.evaluate(()=>globalThis.UM_TRANSLATIONS.en);assert(/confirm/i.test(copy.batchStep2Body)&&/confirm/i.test(copy.batchStep3Title));assert(/only ready/i.test(copy.batchStep3Body));assert(/already.used.*not/i.test(copy.batchBenefitUsed));assert(/two.second/i.test(copy.batchBenefitPacing));assert(/safe retry/i.test(copy.batchWaitBody));assert(/unknown.*never.*blindly/i.test(copy.batchSafety));assert(/fictional/i.test(copy.batchNote));assert(/64\s*KiB/i.test(copy.batchLimitDetail));assert(copy.screenshotNote.includes(releaseVersion));assert(copy.batchDemoTag.includes(releaseVersion));assert(copy.actualInterface.includes(releaseVersion));
       const policyText=[copy.batchBenefitPacing,copy.batchWaitBody,copy.batchSafety].join(' ');assert(!/(?:official|Epic).{0,30}(?:only|hard limit|maximum).{0,12}\b10\b/i.test(policyText),'Do not describe the client grouping as an official Epic hard limit');
       const nativePath=path.resolve(__dirname,'../source/src-tauri/src/epic_redeem_batch.rs'),native=fs.readFileSync(nativePath,'utf8');assert(/INTER_REQUEST_DELAY\s*:\s*Duration\s*=\s*Duration::from_secs\(2\)/.test(native));assert(/batch_size:10,batch_pause:Duration::from_secs\(60\)/.test(native));
       return{nativePolicySource:{path:'source/src-tauri/src/epic_redeem_batch.rs',sha256:sha(Buffer.from(native)),twoSecondSpacing:true,clientGroupSize:10,clientPauseSeconds:60,scope:'Read-only source-default guard; no native/API execution or official quota claim.'},fullsizeLinks:7,keyboardBatchAnchors:2};

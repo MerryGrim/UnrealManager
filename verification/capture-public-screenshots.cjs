@@ -17,6 +17,7 @@ for (const directory of [evidenceDirectory, publicDirectory, temporaryDirectory]
 process.env.UM_VERIFICATION_OUTPUT_DIRECTORY = evidenceDirectory;
 process.env.TEMP = temporaryDirectory;
 process.env.TMP = temporaryDirectory;
+process.env.TMPDIR = temporaryDirectory;
 const { root, esbuild, playwright, browserLaunchOptions } = require('./test-env.cjs');
 const sharpPath = process.env.UM_SHARP_MODULE || require.resolve('sharp', {
   paths: [root, __dirname, ...(process.env.UM_PLAYWRIGHT_MODULE ? [path.dirname(process.env.UM_PLAYWRIGHT_MODULE)] : [])],
@@ -51,6 +52,17 @@ const demoEngines = [
   { name: 'Unreal Engine', version: '5.7.2', path: 'X:/Fixture/Demo/Unreal/UE_5.7', source: 'demo' },
   { name: 'Unreal Engine', version: '5.6.1', path: 'X:/Fixture/Demo/Unreal/UE_5.6', source: 'demo' },
 ];
+const catalog = ['5.9.0','5.8.4','5.7.4','5.6.1','5.5.4','5.4.4','5.3.2','5.2.1','5.1.1','5.0.3','4.27.2','4.26.2'].map(patch=>{
+  const version = patch.slice(0,patch.lastIndexOf('.'));
+  return {appName:'UE_'+version,version,build:patch+'-demo',channel:'stable',
+    installed:demoEngines.filter(e=>e.version.startsWith(version+'.')).map(e=>({
+      path:e.path,version:e.version,build:e.version+'-demo',updateAvailable:e.version!==patch
+    }))};
+});
+const sampleRelease = {
+  version:'0.9.24-demo.1',staged:false,url:'',size:32*1024**2,
+  notes:'## English\n\n- **Engines** — Find Unreal Engine 5.9 in Stable releases.\n- **Library** — Browse older purchases in the UE Marketplace tab.\n- **App updates** — Read release notes before you download.'
+};
 
 function makeCover(item, index) {
   // Self-authored static placeholders, not real Fab artwork or product covers.
@@ -79,11 +91,7 @@ export async function invoke(name,args={}) {
     case 'epic_status':return {signedIn:true,displayName:'Demo User'};
     case 'scan_engines':return engines;
     case 'scan_projects':return [{name:'Demo Studio',path:'X:/Fixture/Demo/Projects/DemoStudio/DemoStudio.uproject',engineAssociation:'5.7',modifiedUnix:1792368000}];
-    case 'engine_catalog':return [
-      {appName:'UE_5.8',version:'5.8',build:'5.8.0-demo',installed:[]},
-      {appName:'UE_5.7',version:'5.7',build:'5.7.3-demo',installed:[{path:engines[0].path,version:'5.7.2',build:'5.7.2-demo',updateAvailable:true}]},
-      {appName:'UE_5.6',version:'5.6',build:'5.6.1-demo',installed:[{path:engines[1].path,version:'5.6.1',build:'5.6.1-demo',updateAvailable:false}]}
-    ];
+    case 'engine_catalog':return ${JSON.stringify(catalog)};
     case 'engine_pending':case 'engine_resume_tasks':return [];
     case 'vault_list':return packages;
     case 'vault_resume_tasks':return [];
@@ -103,8 +111,12 @@ export async function invoke(name,args={}) {
       window.demoProgress={...window.demoProgress,paused:args.paused,bytesPerSecond:args.paused?0:24*1024**2};
       window.demoProgressChannel.onmessage(window.demoProgress);return;
     case 'close_behavior_get':return 'ask';
+    case 'graphics_settings_get':return {hardwareAcceleration:false,activeHardwareAcceleration:false};
+    case 'app_update_ui_ready':return false;
     case 'app_update_settings_get':return {enabled:true,channel:'stable',configured:true,currentVersion:${JSON.stringify(require('../source/package.json').version)},mode:'portable',supported:true};
-    case 'app_update_check':return {status:'current',release:null,checkedAt:1792396800,cached:true};
+    case 'app_update_check':return new Promise(resolve=>{
+      window.showSampleUpdate=()=>resolve({status:'available',release:${JSON.stringify(sampleRelease)},checkedAt:1792396800,cached:false});
+    });
     case 'download_limit_get':return 32*1024**2;
     case 'project_association_get':return {enabled:true,windowsChoiceRequired:false};
     case 'vault_storage_get':return {vaultPath:'X:/Fixture/Demo/UnrealManager/Vault',keepEngineBackup:false};
@@ -117,8 +129,8 @@ export async function invoke(name,args={}) {
 
 async function main() {
   const result = await esbuild.build({
-    stdin: {contents: "import React from 'react';import {createRoot} from 'react-dom/client';import App from './src/App';import {setLanguagePreference} from './src/i18n';setLanguagePreference('en');createRoot(document.getElementById('root')).render(<App/>);", resolveDir: root, loader: 'tsx'},
-    bundle: true, write: false, loader: {'.svg': 'dataurl'},
+    stdin: {contents: "import React from 'react';import {createRoot} from 'react-dom/client';import App from './src/App';import {setLanguagePreference} from './src/i18n';import {initializeTheme} from './src/theme';initializeTheme();setLanguagePreference('en');createRoot(document.getElementById('root')).render(<App/>);", resolveDir: root, loader: 'tsx'},
+    bundle: true, write: false, loader: {'.svg': 'dataurl','.css':'empty'},
     plugins: [{name: 'fictional-native-api', setup(build) {
       build.onResolve({filter: /^@tauri-apps\/api\/(core|event)$/}, args => ({path: args.path, namespace: 'demo'}));
       build.onLoad({filter: /.*/, namespace: 'demo'}, args => ({
@@ -135,7 +147,7 @@ async function main() {
   });
   try {
     const context = await browser.newContext({locale: 'en-US', viewport: {width:1280,height:800}, deviceScaleFactor:1, reducedMotion:'reduce', colorScheme:'dark'});
-    const css = fs.readFileSync(path.join(root, 'src', 'styles.css'), 'utf8');
+    const css = ['styles.css','RedeemView.css','WorkspaceHeader.css'].map(file=>fs.readFileSync(path.join(root,'src',file),'utf8')).join('\n');
     await context.route('**/*', route => {
       const url = route.request().url();
       requests.push(url);
@@ -145,11 +157,13 @@ async function main() {
       return route.abort();
     });
     const page = await context.newPage();
+    page.setDefaultTimeout(6500);
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('http://um-public.invalid/');
     await page.evaluate(() => {
       window.demoCalls=[];window.unexpectedDemoCalls=[];
       localStorage.setItem('unreal-manager.language.v1','en');
+      localStorage.setItem('unreal-manager.theme.v1','dark');
       localStorage.setItem('um-library-page-size','24');
     });
     await page.addScriptTag({content:result.outputFiles[0].text});
@@ -171,28 +185,30 @@ async function main() {
       console.log(`Captured ${name}: 1280x800 lossless WebP`);
     }
     await page.getByRole('button',{name:'Engines',exact:true}).click();
-    await page.locator('.card.engine').first().waitFor();
-    await page.getByRole('button',{name:'Launch',exact:true}).first().waitFor();
+    await page.getByRole('button',{name:'Available',exact:true}).click();
+    await page.getByRole('button',{name:'Install Unreal Engine 5.9.0',exact:true}).waitFor();
+    assert.equal(await page.locator('.engine-channel-tabs button[aria-pressed=true]').innerText(),'Stable releases');
     await capture('engines');
     await page.getByRole('button',{name:'Library',exact:true}).click();
     await page.locator('.fab-tile').last().waitFor();
     await page.waitForFunction(()=>document.querySelectorAll('.fab-cover img').length>=6);
     await capture('library');
-    await page.getByRole('button',{name:'Settings',exact:true}).click();
-    await page.getByRole('tab',{name:'App updates',exact:true}).click();
-    await page.locator('.settings-panel[data-settings-category="appupdates"]').waitFor();
-    await page.locator('#app-update-channel:not(:disabled)').waitFor();
-    await capture('settings');
     await page.locator('.workspace-footer button').first().click();
     await page.locator('.vault-queue-active').waitFor();
     assert.equal(await page.locator('.vault-queue-row').count(),2);
     await page.locator('.vault-queue-active').getByRole('button',{name:'Pause',exact:true}).waitFor();
     await capture('downloads');
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('tab',{name:'App updates',exact:true}).waitFor();
+    await page.evaluate(()=>window.showSampleUpdate());
+    await page.locator('.app-update-notice').waitFor();
+    assert.equal(await page.locator('.app-update-notice .release-bullet').count(),3);
+    await capture('settings');
     fs.writeFileSync(path.join(evidenceDirectory,'capture-manifest.json'),JSON.stringify({
       capturedAt:new Date().toISOString(),sourceRoot:root,
       method:'Actual React App with mocked Tauri commands, fabricated account/library/projects/paths and simulated transfer; no Epic service or native app used.',
       artwork:'Self-authored static SVG demo placeholders, not Fab product artwork.',
-      theme:'The application supports dark appearance. No fabricated light application theme was added.',
+      release:sampleRelease.version,theme:'dark',
       softwareBrowserArguments:browserLaunchOptions.args,
       actualGpuActivity:'Not measured. Browser configuration is not hardware telemetry.',
       requests,errors,captures,

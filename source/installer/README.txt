@@ -1,4 +1,4 @@
-Unreal Manager 0.9.22 — Nyanma
+Unreal Manager 0.9.23 — Nyanma
 https://github.com/MerryGrim
 
 Release information, downloads and signed application updates:

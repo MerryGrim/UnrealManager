@@ -17,6 +17,12 @@ const translations = JSON.parse(fs.readFileSync(path.join(root, 'src/locales/app
 const localeOverrides = JSON.parse(fs.readFileSync(path.join(root, 'src/locales/overrides.json'), 'utf8'));
 const checkedAt = 1792396800;
 const release = { version: '0.2.0-beta.99', notes: 'Fictional regression release.\nNo package is installed.', url: 'https://github.com/MerryGrim/UnrealManager/releases/tag/v0.2.0-beta.99', size: 8000000, staged: false };
+const bilingualNotes = [
+  '## Русский', '', '- Стабильная версия **UE 5.9** появилась в основных релизах.',
+  '- При запуске можно посмотреть изменения и обновиться.', '',
+  '## English', '', '- Find the **UE 5.9** release under Stable.',
+  '- Review changes and update at startup.',
+].join('\r\n');
 const baseSettings = { enabled: true, channel: 'beta', configured: true, currentVersion: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, mode: 'portable', supported: true };
 const core = `
 export class Channel { constructor(callback){this.onmessage=callback;} }
@@ -63,6 +69,7 @@ const appCore = core.replace(" throw Error('Unexpected updater UI command: '+com
  if(command==='fab_cached_library')return {items:[],cachedAt:1,stale:false};
  if(command==='fab_library')return {items:[],scope:'synthetic-settings-test'};
  if(command==='close_behavior_get')return 'ask';
+ if(command==='graphics_settings_get')return {hardwareAcceleration:false,activeHardwareAcceleration:false};
  if(command==='download_limit_get')return 8*1048576;
  if(command==='vault_storage_get')return {vaultPath:'X:/Fixture/Vault',keepEngineBackup:false};
  if(command==='storage_info')return {dataPath:'X:/Fixture/Data',settingsPath:'X:/Fixture/Data/Settings',cachePath:'X:/Fixture/Data/Cache',cacheBytes:1048576};
@@ -121,7 +128,7 @@ async function main() {
       });
       const page = await context.newPage(); page.on('pageerror', error => report.errors.push(error.message));
       await page.goto('http://um-settings.invalid/');
-      await page.evaluate(value => { window.nativeCalls = []; window.unexpectedSettingsCalls = []; window.fixture = value; }, { settings: { ...baseSettings }, result: { status: 'available', release: { ...release }, checkedAt, cached: false }, holdFirstCheck:true });
+      await page.evaluate(value => { window.nativeCalls = []; window.unexpectedSettingsCalls = []; window.fixture = value; }, { settings: { ...baseSettings }, result: { status: 'available', release: { ...release, notes:bilingualNotes }, checkedAt, cached: false }, holdFirstCheck:true });
       await page.addScriptTag({ content: app.outputFiles[0].text });
       const settings = page.locator('.workspace-footer').getByRole('button', { name: 'Настройки', exact: true });
       await settings.click();
@@ -158,13 +165,27 @@ async function main() {
       const box=await updateNotice.boundingBox();
       const {width,height}=page.viewportSize();
       assert(Math.abs(box.x+box.width/2-width/2)<2 && Math.abs(box.y+box.height/2-height/2)<2,'The update dialog is centered');
+      assert.match(await updateNotice.textContent(),/Стабильная версия UE 5.9/);
+      assert.doesNotMatch(await updateNotice.textContent(),/Find the|##|\*\*/);
+      assert.equal(await updateNotice.locator('.app-update-notes strong').textContent(),'UE 5.9');
+      assert.equal(await callCount('app_update_download'),0);
+      assert.deepEqual(await page.evaluate(() => window.nativeCalls.find(call => call.command === 'app_update_check').args), { manual:false, startup:true });
       await page.screenshot({path:path.join(evidence,'update-notice-desktop.png')});
-      await updateNotice.getByRole('button', { name: 'Открыть обновление', exact: true }).click();
+      await updateNotice.getByRole('button', { name: 'Обновить', exact: true }).click();
       assert.equal(await selected('Обновления приложения'), 'true');
       await page.getByRole('heading', { name: 'Обновления Unreal Manager', exact: true }).waitFor();
       await page.waitForFunction(() => document.activeElement?.id === 'settings-panel-appupdates');
+      await page.waitForFunction(() => document.querySelector('.app-update-progress progress')?.value === 50);
+      assert.equal(await callCount('app_update_download'), 1);
+      await page.evaluate(() => window.completeDownload());
+      await page.getByRole('button',{name:'Установить и перезапустить',exact:true}).waitFor();
+      assert.equal(await callCount('app_update_apply'), 0);
+      const cleanupGap = await page.locator('.app-update-settings > .app-update-actions').evaluate(actions =>
+        actions.nextElementSibling.getBoundingClientRect().top - actions.getBoundingClientRect().bottom);
+      assert(cleanupGap >= 16, 'Leave room between update actions and the cleanup separator');
+      check('Space before the downloaded packages section', { cleanupGap });
       assert.equal(await callCount('app_update_settings_get'), 1); assert.equal(await callCount('app_update_check'), 1);
-      check('Main navigation retains category; update notice opens app updater without another startup check');
+      check('Localized startup notes and one-click download with progress and explicit install');
       await page.screenshot({ path: path.join(evidence, 'settings-categories-desktop.png') });
       await page.setViewportSize({ width: 900, height: 600 });
       await category('Интерфейс').focus(); await page.keyboard.press('End');
@@ -235,22 +256,72 @@ async function main() {
         window.dispatchEvent(new Event('focus'));
       });
       await notice.waitFor();
-      assert.equal(await notice.getByRole('button', {name:'Close',exact:true}).evaluate(node => node === document.activeElement), true);
+      assert.equal(await notice.getByRole('button', {name:'Later',exact:true}).evaluate(node => node === document.activeElement), true);
       await page.keyboard.press('Escape');
       await notice.waitFor({state:'hidden'});
       assert.equal(await page.locator('#show-settings').evaluate(node => node === document.activeElement), true);
-      const noticePreference = 'unreal-manager.dismissed-app-update-notices.v1';
-      assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), noticePreference), [release.version]);
+      await page.evaluate(version => localStorage.setItem('unreal-manager.dismissed-app-update-notices.v1', JSON.stringify([version])), release.version);
       await page.reload();
       await mountFixture(page, {startClosed:true});
-      await page.waitForFunction(() => window.nativeCalls.some(call => call.command === 'app_update_check'));
-      assert.equal(await notice.count(), 0, 'The same version stays dismissed after the app reloads');
+      await notice.waitFor();
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check' && call.args.startup).length), 1);
+      await notice.getByRole('button',{name:'Later',exact:true}).click();
+      await page.locator('#show-settings').click();
+      await page.locator('#hide-settings').click();
+      assert.equal(await notice.count(),0,'Later dismisses this version in the current session');
       await page.locator('#show-settings').click();
       await page.getByRole('button', {name:'Check for updates',exact:true}).click();
       await page.getByRole('button', {name:'Download update',exact:true}).waitFor();
       await page.locator('#hide-settings').click();
       assert.equal(await notice.count(), 0, 'Manual checks show results in settings only');
-      check('Open dialog and hidden window defer notice; Escape restores focus and dismissal survives restart');
+      check('Open dialog or hidden window defers the notice. Escape restores focus. Restart checks again, including old saved dismissals.');
+      await context.close();
+    }
+    {
+      const notes = bilingualNotes + '\n- <img src="https://invalid.example">\n' + '- Long notes '.repeat(220);
+      const {page,context} = await fixturePage({startClosed:true, result:{status:'available',release:{...release,notes,staged:true},checkedAt,cached:false}});
+      await page.setViewportSize({width:900,height:600});
+      const notice = page.getByRole('dialog',{name:'Unreal Manager update available'});
+      await notice.waitFor();
+      const changes = notice.getByRole('region',{name:'Release changes'});
+      assert.match(await changes.textContent(), /Find the UE 5.9 release/);
+      assert.doesNotMatch(await changes.textContent(), /Стабильная версия|##|\*\*/);
+      assert.equal(await changes.locator('img').count(),0);
+      assert(await changes.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth <= node.clientWidth));
+      const install = notice.getByRole('button',{name:'Install and restart',exact:true});
+      const buttonBox = await install.boundingBox();
+      assert(buttonBox.y + buttonBox.height <= 600);
+      await install.click();
+      const confirm = page.getByRole('dialog',{name:'Update Unreal Manager?'});
+      await confirm.waitFor();
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => ['app_update_download','app_update_apply'].includes(call.command)).length),0);
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent),'Cancel');
+      await page.keyboard.press('Escape');
+      await page.locator('#hide-settings').click();
+      assert.equal(await notice.count(),0);
+      check('Long notes scroll safely. A staged package opens restart confirmation without downloading or applying.');
+      await context.close();
+    }
+    {
+      const {page, context} = await fixturePage({startClosed:true,downloadError:'Synthetic download failure'});
+      const notice = page.getByRole('dialog',{name:'Unreal Manager update available'});
+      await notice.getByRole('button',{name:'Update',exact:true}).click();
+      await page.getByRole('alert').waitFor();
+      await page.evaluate(() => { window.fixture.downloadError = ''; });
+      await page.getByRole('button',{name:'Download update',exact:true}).click();
+      await page.waitForFunction(() => typeof window.completeDownload === 'function');
+      await page.evaluate(() => window.completeDownload());
+      await page.getByRole('button',{name:'Install and restart',exact:true}).waitFor();
+      await page.locator('#hide-settings').click();
+      assert.equal(await notice.count(),0);
+      check('Failed download from update notice can be retried in settings');
+      await context.close();
+    }
+    {
+      const {page,context} = await fixturePage({settings:{...baseSettings,enabled:false}});
+      await page.getByText('Automatic checking is disabled.', {exact:true}).waitFor();
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check').length),0);
+      check('Opting out disables startup checks');
       await context.close();
     }
     {
@@ -287,7 +358,8 @@ async function main() {
       const notice = page.getByRole('dialog',{name:'Unreal Manager update available'});
       await notice.getByText('0.9.99',{exact:true}).waitFor();
       assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check' && call.args.manual === false).length),2);
-      await notice.getByRole('button',{name:'Close',exact:true}).click();
+      assert.equal(await page.evaluate(() => window.nativeCalls.filter(call => call.command === 'app_update_check' && call.args.startup).length),1);
+      await notice.getByRole('button',{name:'Later',exact:true}).click();
       check('A long-running app checks again only after the next native deadline and shows a newer release');
       await context.close();
     }

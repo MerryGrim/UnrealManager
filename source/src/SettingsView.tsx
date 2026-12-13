@@ -1,4 +1,5 @@
 import { Download, FolderKanban, HardDrive, Monitor, RefreshCw } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { AppUpdateSettings, type useAppUpdates } from './AppUpdateSettings';
 import { CacheSettings } from './CacheSettings';
@@ -9,6 +10,7 @@ import { VaultStorageSettings } from './VaultStorageSettings';
 import { WindowSettings } from './WindowSettings';
 import { ThemeSettings } from './ThemeSettings';
 import { tr } from './i18n';
+import { animationsEnabled, setAnimations } from './preferences';
 
 const categories = [
   { id: 'interface', label: 'Интерфейс', icon: Monitor },
@@ -103,12 +105,86 @@ export function SettingsView({ category, onCategoryChange, appUpdates, vaultBusy
   </div>;
 }
 
+type GraphicsSettings = {
+  hardwareAcceleration: boolean;
+  activeHardwareAcceleration: boolean;
+};
+
 function InterfaceGraphicsSettings() {
-  return <section>
+  const [graphics, setGraphics] = useState<GraphicsSettings | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
+  const [hardwareBusy, setHardwareBusy] = useState(true);
+  const [hardwareError, setHardwareError] = useState('');
+  const [animations, setAnimationsChecked] = useState(animationsEnabled);
+  const [animationBusy, setAnimationBusy] = useState(false);
+  const [animationError, setAnimationError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setHardwareBusy(true);
+    setHardwareError('');
+    invoke<GraphicsSettings>('graphics_settings_get').then(settings => {
+      if (active) setGraphics(settings);
+    }).catch(() => {
+      if (active) setHardwareError('Не удалось загрузить настройки');
+    }).finally(() => {
+      if (active) setHardwareBusy(false);
+    });
+    return () => { active = false; };
+  }, [readAttempt]);
+
+  async function changeHardware(hardwareAcceleration: boolean) {
+    setHardwareBusy(true);
+    setHardwareError('');
+    try {
+      setGraphics(await invoke<GraphicsSettings>('graphics_settings_set', { hardwareAcceleration }));
+    } catch {
+      setHardwareError('Не удалось сохранить настройку. Повторите попытку.');
+    } finally {
+      setHardwareBusy(false);
+    }
+  }
+
+  async function changeAnimations(enabled: boolean) {
+    setAnimationBusy(true);
+    setAnimationError(false);
+    setAnimationsChecked(enabled);
+    if (!await setAnimations(enabled)) {
+      setAnimationsChecked(animationsEnabled());
+      setAnimationError(true);
+    }
+    setAnimationBusy(false);
+  }
+
+  const pending = graphics && graphics.hardwareAcceleration !== graphics.activeHardwareAcceleration;
+  return <section className="graphics-settings">
     <span className="eyebrow">{tr('ПРОИЗВОДИТЕЛЬНОСТЬ')}</span>
     <h3>{tr('Графика интерфейса')}</h3>
-    <div className="setting-row"><div><b>{tr('Программная отрисовка')}</b><span>{tr('Аппаратное ускорение WebView2 отключено. Состояние дискретной GPU проверяется внешним мониторингом.')}</span></div><span className="status-ok">{tr('ВКЛЮЧЕНО')}</span></div>
-    <div className="setting-row"><div><b>{tr('Анимации интерфейса')}</b><span>{tr('Только короткие событийные transform/opacity переходы. В простое анимации отсутствуют.')}</span></div><span>{tr('Экономичные')}</span></div>
+    <div className="setting-row">
+      <div>
+        <label htmlFor="graphics-hardware"><b>{tr('Аппаратное ускорение WebView2')}</b></label>
+        <span id="graphics-hardware-status" role="status">
+          {graphics && tr(graphics.activeHardwareAcceleration ? 'Сейчас ускорение включено.' : 'Сейчас ускорение отключено.')}
+          {pending && ' ' + tr(graphics.hardwareAcceleration ? 'Включится после перезапуска.' : 'Отключится после перезапуска.')}
+          {!graphics && hardwareBusy && tr('Загружаем информацию…')}
+        </span>
+      </div>
+      <input id="graphics-hardware" type="checkbox" role="switch" aria-describedby="graphics-hardware-status"
+        checked={graphics?.hardwareAcceleration ?? false} disabled={hardwareBusy || !graphics}
+        onChange={event => void changeHardware(event.target.checked)} />
+    </div>
+    {hardwareError && <div role="alert" className="error-text">
+      {tr(hardwareError)} {!graphics && <button type="button" onClick={() => setReadAttempt(value => value + 1)}>{tr('Повторить')}</button>}
+    </div>}
+    <div className="setting-row">
+      <div>
+        <label htmlFor="graphics-animations"><b>{tr('Анимации интерфейса')}</b></label>
+        <span id="graphics-animation-status">{tr('Применяется сразу с учётом настроек анимации Windows.')}</span>
+      </div>
+      <input id="graphics-animations" type="checkbox" role="switch" aria-describedby="graphics-animation-status"
+        checked={animations} disabled={animationBusy} onChange={event => void changeAnimations(event.target.checked)} />
+    </div>
+    {animationError && <p role="alert" className="error-text">{tr('Не удалось сохранить настройку. Повторите попытку.')}</p>}
     <div className="setting-row"><div><b>{tr('Фоновая отрисовка')}</b><span>{tr('Скрытое окно не выполняет постоянные визуальные обновления.')}</span></div><span className="status-ok">{tr('Отключена')}</span></div>
   </section>;
 }

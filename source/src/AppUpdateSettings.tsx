@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getLocale, tr } from './i18n';
 import { ModalFocusScope } from './ModalFocusScope';
-import { getPreference, setPreference } from './preferences';
 
 type UpdateSettings = {
   enabled: boolean;
@@ -30,7 +29,6 @@ type Phase = 'loading' | 'idle' | 'checking' | 'saving' | 'downloading' | 'apply
 type Startup = { settings: UpdateSettings; result: CheckResult | null; error: UpdateError | null };
 
 const checkInterval = 24 * 60 * 60 * 1000;
-const noticePreference = 'unreal-manager.dismissed-app-update-notices.v1';
 
 function nextCheck(result?: CheckResult | null) {
   const now = Date.now();
@@ -39,17 +37,7 @@ function nextCheck(result?: CheckResult | null) {
     : now + checkInterval;
 }
 
-function readDismissedVersions(): string[] {
-  try {
-    const saved: unknown = JSON.parse(getPreference(noticePreference) ?? '[]');
-    return Array.isArray(saved) ? saved.filter((version): version is string => typeof version === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-// A shared promise also covers React StrictMode's development remount. There is
-// one startup check per app process; native code enforces the daily network limit.
+// Share the startup request across React StrictMode's development remount.
 let startup: Promise<Startup> | null = null;
 function startUpdates() {
   if (!startup) startup = (async () => {
@@ -58,7 +46,7 @@ function startUpdates() {
     const previousError = settings.lastApplyError?.trim() ? { title: 'Предыдущее обновление не завершилось.', detail: settings.lastApplyError } : null;
     if (!settings.enabled || !settings.configured || !settings.supported) return { settings, result: null, error: previousError };
     try {
-      return { settings, result: await invoke<CheckResult>('app_update_check', { manual: false }), error: previousError };
+      return { settings, result: await invoke<CheckResult>('app_update_check', { manual: false, startup: true }), error: previousError };
     } catch (error) {
       return { settings, result: null, error: previousError ?? { title: 'Не удалось проверить обновления.', detail: String(error) } };
     }
@@ -73,9 +61,9 @@ export function useAppUpdates() {
   const [error, setError] = useState<UpdateError | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [cleanedBytes, setCleanedBytes] = useState<number | null>(null);
-  const [manuallyCheckedVersion, setManuallyCheckedVersion] = useState<string | null>(null);
-  const [noticeVersion, setNoticeVersion] = useState<string | null>(null);
-  const [dismissedVersions, setDismissedVersions] = useState(readDismissedVersions);
+  // "Later" lasts until the next launch. A newer release can still be announced.
+  const [seenVersion, setSeenVersion] = useState<string | null>(null);
+  const [confirmVersion, setConfirmVersion] = useState<string | null>(null);
   const lock = useRef(false);
   const dueAt = useRef(0);
 
@@ -86,7 +74,6 @@ export function useAppUpdates() {
       dueAt.current = nextCheck(value.result);
       setSettings(value.settings);
       setResult(value.result);
-      if (value.result?.status === 'available') setNoticeVersion(value.result.release?.version ?? null);
       setError(value.error);
     }).catch(reason => {
       if (active) setError({ title: 'Не удалось загрузить настройки обновлений.', detail: String(reason) });
@@ -122,7 +109,6 @@ export function useAppUpdates() {
         if (active && (next.status === 'available' || next.status === 'current')) {
           setResult(next);
           setError(previous => previous?.title === 'Не удалось проверить обновления.' ? null : previous);
-          setNoticeVersion(next.release?.version ?? null);
         }
       } catch (reason) {
         if (active) setError(previous => previous ?? { title: 'Не удалось проверить обновления.', detail: String(reason) });
@@ -159,8 +145,7 @@ export function useAppUpdates() {
       const next = await invoke<CheckResult>('app_update_check', { manual: true });
       setResult(next);
       dueAt.current = nextCheck(next);
-      setManuallyCheckedVersion(next.release?.version ?? null);
-      setNoticeVersion(null);
+      setSeenVersion(next.release?.version ?? null);
       setProgress(null);
     } catch (reason) {
       setError({ title: 'Не удалось проверить обновления.', detail: String(reason) });
@@ -181,7 +166,6 @@ export function useAppUpdates() {
         dueAt.current = nextCheck();
         setResult(null);
         setProgress(null);
-        setNoticeVersion(null);
       }
       setSettings({ ...settings, enabled, channel });
     } catch (reason) {
@@ -194,7 +178,8 @@ export function useAppUpdates() {
 
   async function download() {
     const release = result?.release;
-    if (!release || !settings?.configured || !settings.supported || lock.current) return;
+    if (!release || release.staged || !settings?.configured || !settings.supported || lock.current) return;
+    setSeenVersion(release.version);
     lock.current = true;
     setPhase('downloading');
     setError(null);
@@ -219,6 +204,7 @@ export function useAppUpdates() {
 
   async function cleanDownloads() {
     if (!settings?.configured || !settings.supported || lock.current) return;
+    setSeenVersion(result?.release?.version ?? null);
     lock.current = true;
     setPhase('cleaning');
     setError(null);
@@ -257,21 +243,43 @@ export function useAppUpdates() {
   }
 
   const release = result?.release ?? null;
+  function requestInstall() {
+    if (!release?.staged || lock.current) return;
+    setSeenVersion(release.version);
+    setConfirmVersion(release.version);
+  }
+
   return {
     settings, result, phase, error, progress, release, cleanedBytes,
     busy: phase !== 'idle',
-    showNotice: !!(phase === 'idle' && settings?.enabled && settings.configured && settings.supported && release && release.version === noticeVersion && release.version !== manuallyCheckedVersion && !dismissedVersions.includes(release.version)),
-    check, save, download, apply, cleanDownloads,
-    dismiss: () => {
-      if (!noticeVersion || dismissedVersions.includes(noticeVersion)) return;
-      const next = [...dismissedVersions.slice(-15), noticeVersion];
-      setDismissedVersions(next);
-      setPreference(noticePreference, JSON.stringify(next));
-    },
+    showNotice: !!(phase === 'idle' && settings?.enabled && settings.configured && settings.supported
+      && result?.status === 'available' && release && release.version !== seenVersion),
+    confirm: !!release?.staged && release.version === confirmVersion,
+    cancelInstall: () => setConfirmVersion(null),
+    check, save, download, requestInstall, apply, cleanDownloads,
+    dismiss: () => setSeenVersion(release?.version ?? null),
   };
 }
 
 type Controller = ReturnType<typeof useAppUpdates>;
+
+function ReleaseNotes({ notes }: { notes: string }) {
+  // GitHub releases have Russian and English sections. Keep single-language
+  // releases readable and render all external text through React's escaping.
+  const sections = notes.split(/^##[ \t]+(Русский|English)[ \t]*\r?$/m);
+  const language = getLocale() === 'ru' ? 'Русский' : 'English';
+  const index = sections.indexOf(language);
+  const body = ((index > 0 && sections[index + 1]?.trim()) || sections[2]?.trim() || notes.trim());
+  return <div className="app-update-notes" tabIndex={0} role="region" aria-label={tr('Изменения выпуска')}>
+    {body.split(/\r?\n/).filter(line => line.trim()).map((line, index) => {
+      const bullet = /^[-*] +/.test(line);
+      const content = line.replace(/^[-*] +/, '').split(/(\*\*[^*]+\*\*)/g);
+      return <p key={index} className={bullet ? 'release-bullet' : undefined}>
+        {content.map((part, i) => i % 2 ? <strong key={i}>{part.slice(2, -2)}</strong> : part)}
+      </p>;
+    })}
+  </div>;
+}
 
 export function AppUpdateNotice({ updates, onOpen }: { updates: Controller; onOpen: () => void }) {
   const version = updates.showNotice ? updates.release?.version : undefined;
@@ -298,14 +306,27 @@ export function AppUpdateNotice({ updates, onOpen }: { updates: Controller; onOp
     };
   }, [version, visibleVersion]);
 
-  if (!version || version !== visibleVersion) return null;
+  const release = updates.release;
+  if (!release || !version || version !== visibleVersion) return null;
+  function startUpdate() {
+    if (release?.staged) updates.requestInstall();
+    else void updates.download();
+    onOpen();
+  }
+
   return createPortal(<ModalFocusScope className="modal-backdrop app-update-notice-backdrop" onClose={updates.dismiss}>
     <section className="app-update-confirm app-update-notice" role="dialog" aria-modal="true" aria-labelledby="app-update-notice-title" aria-describedby="app-update-notice-version">
       <h2 id="app-update-notice-title">{tr('Доступно обновление Unreal Manager')}</h2>
       <p id="app-update-notice-version">{tr('Доступна версия')} <strong>{version}</strong></p>
+      {release.notes.trim() && <>
+        <h3>{tr('Изменения выпуска')}</h3>
+        <ReleaseNotes notes={release.notes}/>
+      </>}
       <div className="app-update-actions">
-        <button type="button" data-modal-initial-focus onClick={updates.dismiss}>{tr('Закрыть')}</button>
-        <button type="button" className="primary" onClick={() => { updates.dismiss(); onOpen(); }}>{tr('Открыть обновление')}</button>
+        <button type="button" data-modal-initial-focus onClick={updates.dismiss}>{tr('Позже')}</button>
+        <button type="button" className="primary" onClick={startUpdate}>
+          {tr(release.staged ? 'Установить и перезапустить' : 'Обновить')}
+        </button>
       </div>
     </section>
   </ModalFocusScope>, document.body);
@@ -313,7 +334,7 @@ export function AppUpdateNotice({ updates, onOpen }: { updates: Controller; onOp
 
 export function AppUpdateSettings({ updates }: { updates: Controller }) {
   const { settings, result, release, phase, busy, progress, error, cleanedBytes } = updates;
-  const [confirm, setConfirm] = useState(false);
+  const { confirm, cancelInstall } = updates;
   const applyButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const supported = !!(settings?.configured && settings.supported);
@@ -323,7 +344,7 @@ export function AppUpdateSettings({ updates }: { updates: Controller }) {
   useEffect(() => { if (confirm) cancelButton.current?.focus(); }, [confirm]);
   function closeConfirmation() {
     if (phase === 'applying') return;
-    setConfirm(false);
+    cancelInstall();
     applyButton.current?.focus();
   }
 
@@ -347,9 +368,9 @@ export function AppUpdateSettings({ updates }: { updates: Controller }) {
     <div className="setting-row"><div><label htmlFor="app-updates-enabled"><b>{tr('Автоматически проверять обновления')}</b></label><span id="app-updates-frequency">{tr('В фоне при запуске и затем раз в сутки, пока приложение открыто.')}</span></div><input id="app-updates-enabled" type="checkbox" aria-describedby="app-updates-frequency" disabled={busy || !settings || !supported} checked={settings?.enabled ?? false} onChange={event => { if (settings) void updates.save(event.target.checked, settings.channel); }}/></div>
     <div className="setting-row"><label htmlFor="app-update-channel"><b>{tr('Канал обновлений')}</b></label><select id="app-update-channel" disabled={busy || !settings || !supported} value={settings?.channel ?? 'stable'} onChange={event => { if (settings) void updates.save(settings.enabled, event.target.value as UpdateSettings['channel']); }}><option value="stable">{tr('Стабильные версии')}</option><option value="beta">{tr('Стабильные и бета-версии')}</option></select></div>
     <div className="app-update-state" role="status" aria-live="polite"><p>{tr(status)}{status === 'Доступна версия' && release && <> <strong>{release.version}</strong></>}</p>{phase === 'downloading' && <div className="app-update-progress"><progress aria-label={tr(verifying ? 'Проверяем пакет обновления…' : 'Загрузка обновления…')} max={100} value={percent}/><span>{percent}%</span></div>}{result?.checkedAt ? <small>{tr('Последняя проверка')}: {new Date(result.checkedAt * 1000).toLocaleString(getLocale())}</small> : null}</div>
-    {release && <div className="app-update-release"><p><strong>{release.version}</strong>{release.staged && <span className="status-ok">{tr('Проверенный пакет')}</span>}</p>{release.notes && <details><summary>{tr('Изменения выпуска')}</summary><pre>{release.notes}</pre></details>}</div>}
+    {release && <div className="app-update-release"><p><strong>{release.version}</strong>{release.staged && <span className="status-ok">{tr('Проверенный пакет')}</span>}</p>{release.notes.trim() && <details><summary>{tr('Изменения выпуска')}</summary><ReleaseNotes notes={release.notes}/></details>}</div>}
     {error && <div className="error-text" role="alert"><p>{tr(error.title)}</p><details><summary>{tr('Подробности ошибки')}</summary><pre>{tr(error.detail)}</pre></details></div>}
-    <div className="app-update-actions"><button disabled={busy || (!!settings && !supported)} onClick={() => void updates.check()}><RefreshCw size={16}/>{tr('Проверить обновления')}</button>{release && supported && (release.staged ? <button ref={applyButton} className="primary" disabled={busy} onClick={() => setConfirm(true)}>{tr('Установить и перезапустить')}</button> : <button className="primary" disabled={busy} onClick={() => void updates.download()}><Download size={16}/>{tr('Скачать обновление')}</button>)}</div>
+    <div className="app-update-actions"><button disabled={busy || (!!settings && !supported)} onClick={() => void updates.check()}><RefreshCw size={16}/>{tr('Проверить обновления')}</button>{release && supported && (release.staged ? <button ref={applyButton} className="primary" disabled={busy} onClick={updates.requestInstall}>{tr('Установить и перезапустить')}</button> : <button className="primary" disabled={busy} onClick={() => void updates.download()}><Download size={16}/>{tr('Скачать обновление')}</button>)}</div>
     {supported && <div className="setting-row"><div><b>{tr('Скачанные пакеты обновлений')}</b><span>{tr('После очистки ожидающее установки обновление можно скачать снова.')}</span>
       {cleanedBytes !== null && (cleanedBytes > 0 || !error) && <span role="status">{cleanedBytes > 0
         ? <>{tr('Освобождено места')} {new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(cleanedBytes / 1_000_000)}</>

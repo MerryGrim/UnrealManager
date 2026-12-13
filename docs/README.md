@@ -7,7 +7,7 @@ Buildless static GitHub Pages site. Publish this directory with the repository's
 - `app.js`: language and theme preferences, accessible System/Light/Dark segmented buttons, metadata, and shareable `?lang=ru&theme=light#features` links.
 - `styles.css`: responsive dark and light themes, with no animation or external fonts.
 - `assets/um-mark.svg`: original project mark.
-- `assets/screenshots/*.webp`: the actual React interface with fictional demonstration data and English locale. The original 0.9.0 gallery shows the earlier dark appearance; the new 0.9.8 batch-redemption set includes dark and light themes. Screenshots do not verify real Epic/Fab transfers or activations. See the repository's `THIRD_PARTY_NOTICES.md` for scope and attribution.
+- `assets/screenshots/*.webp`: the actual React interface with fictional demonstration data and English locale. All seven screenshots use the 0.9.23 renderer and synthetic fixtures. Screenshots do not verify real Epic/Fab transfers or activations. See the repository's `THIRD_PARTY_NOTICES.md` for scope and attribution.
 
 The website does not include analytics, external requests, a framework, or a package manager runtime. Language and theme are saved in browser local storage when available. The system theme follows the operating system's preference. All copy, image descriptions, control labels, and page metadata are translated.
 
@@ -19,13 +19,17 @@ python -m http.server 4173 --bind 127.0.0.1 --directory docs
 
 Open `http://127.0.0.1:4173/`. Browser QA is covered by `verification/test-site.cjs` at repository root. Its requirements are development tools only.
 
-The page links to the Windows x64 installer and portable ZIP for `v0.9.22`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
+The page links to the Windows x64 installer and portable ZIP for `v0.9.23`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
 
-Version 0.9.22 separates Fab and older UE Marketplace purchases into library tabs and removes two notices after library synchronization.
+Version 0.9.23 improves engine release detection. The catalogue shows the final UE 5.9 build in Stable releases and earlier preview builds in Preview versions.
 
-The landing page describes bounded engine discovery after a Windows reinstall, manual folder adoption, exact-build verification and missing-component installation, and separate stable/preview engine groups with unconfirmed-channel labels. The sequential Vault queue, explicit restart behavior and optional Epic-registration warnings remain. Project copying is a separate action. Version 0.9.13 requires one manual upgrade from 0.9.12 or older, preserving the profile; it embeds a new signing identity for subsequent app updates. The 0.9.13 release omits automatic-update manifests and payloads, so older updaters skip it. Version 0.9.14 uses the same signing identity for signed in-app updates. The website never performs an application update. Software-rendering configuration is distinguished from measured GPU activity. Demonstration screenshots are illustrative and do not establish clean-Windows compatibility or acceptance of every workflow.
+The home page shows the library and both downloads first, followed by features, the screenshot gallery, the key redemption workflow, system requirements and build links. The update dialog includes release notes and offers immediate download or deferral. Software rendering is the default. WebView2 acceleration can be enabled on restart, and animations are independently configurable.
 
-`verification/capture-public-screenshots.cjs` uses the real frontend with a fictional account, self-authored covers, synthetic `X:/Fixture/Demo` paths and simulated queue progress. It blocks external requests and never starts the native app. Its `--preview` flag writes fresh private preview images instead of website assets. The retained 0.9.0 gallery shows the earlier dark app appearance. The separate batch-redemption section uses fresh 0.9.8 renderer fixtures in dark and light themes; website theme controls do not alter screenshot pixels.
+Regenerate the four interface captures with `verification/capture-public-screenshots.cjs` and the three key redemption captures with `verification/capture-redemption-screenshots.cjs`. They use local fictional accounts and simulated data. The update example is illustrative. The scripts do not activate real keys or access personal content. Run `verification/test-site.cjs` to check translations, layout, file metadata and download URLs. The site does not perform updates.
+
+## Historical release notes
+
+The following entries refer to the screenshots and behavior of those specific releases.
 
 Version 0.9.2 adds bounded parallel checks of large files while applying engine updates, with a separate current-file meter, old/new file checking stages and explicit replacement status. Actual application read bytes and read speed stay separate from completed logical output. Read metrics may include OS cache; they are not physical SSD benchmarks. No universal speed multiplier or ETA is claimed. Retained demonstration screenshots were captured with version 0.9.0 and illustrate the shared interface; they are not new runtime acceptance evidence for 0.9.2.
 

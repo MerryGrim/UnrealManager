@@ -100,7 +100,7 @@ pub async fn authorize(app: &tauri::AppHandle) -> Result<String, String> {
     let sender = Arc::new(Mutex::new(Some(sender)));
     let navigation_sender = sender.clone();
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(LOGIN_URL.parse().unwrap()))
-        .additional_browser_args(crate::webview_policy::BROWSER_ARGUMENTS)
+        .additional_browser_args(crate::webview_policy::browser_arguments())
         .title(crate::ui_locale::caption("login"))
         .inner_size(560.0, 760.0).min_inner_size(480.0, 600.0).center()
         // Remembering the account is handled by the encrypted native session.

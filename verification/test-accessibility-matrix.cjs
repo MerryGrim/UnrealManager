@@ -5,6 +5,7 @@ const languages=['ru','en','de','es','fr','it','ja','ko','zh'];
 const core=`export class Channel{};export async function invoke(name,args={}){
  if(name==='set_ui_language'||name==='settings_write')return;
  if(name==='close_behavior_get')return 'exit';
+ if(name==='graphics_settings_get')return {hardwareAcceleration:false,activeHardwareAcceleration:false};
  if(name==='download_limit_get')return 0;
  if(name==='vault_storage_get')return {vaultPath:'X:/Fixture/Vault',keepEngineBackup:false};
  if(name==='storage_info')return {dataPath:'X:/Fixture/Data',settingsPath:'X:/Fixture/Data/Settings',cachePath:'X:/Fixture/Data/Cache',cacheBytes:0};

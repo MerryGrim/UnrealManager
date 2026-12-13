@@ -106,7 +106,9 @@ export default function App() {
     {tr(epic.accountError && <div className="account-notice" role="alert">{isEpicAuthRequired(epic.accountError) ? <EpicAuthError error={epic.accountError}/> : tr(epic.accountError)}<span>{tr("Вход доступен в меню аккаунта справа сверху.")}</span></div>)}
     {(section !== 'settings' || settingsCategory !== 'appupdates') && <AppUpdateNotice updates={appUpdates} onOpen={() => {
       setSettingsCategory('appupdates'); setSection('settings');
-      requestAnimationFrame(() => document.getElementById('settings-panel-appupdates')?.focus({preventScroll:true}));
+      if (!appUpdates.release?.staged) {
+        requestAnimationFrame(() => document.getElementById('settings-panel-appupdates')?.focus({preventScroll:true}));
+      }
     }}/>}
     <ClosePrompt/>{tr(epic.dialog)}{tr(vault.dialog)}{tr(about && <AboutDialog onClose={() => setAbout(false)}/>)}
     <RedeemView active={redeemOpen} onClose={() => setRedeemOpen(false)} account={epic.account} onActivated={() => setLibraryRefresh(n => n + 1)} onLibrary={() => { setRedeemOpen(false); setSection('library'); setLibraryRefresh(n => n + 1); }}/>

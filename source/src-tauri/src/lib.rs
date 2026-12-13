@@ -193,10 +193,12 @@ fn launch_project(path: String) -> Result<(), String> {
 
 pub fn run() {
     use tauri::Manager;
+    webview_policy::configure_environment();
     let mut context=tauri::generate_context!();
     // Config paths must be relative in Tauri; the builder accepts our resolved absolute path.
     for window in &mut context.config_mut().app.windows {window.create=false;window.data_directory=None;}
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![app_update_apply::app_update_ui_ready,app_updates::app_update_settings_get,app_updates::app_update_settings_set,app_updates::app_update_check,app_updates::app_update_download,app_updates::app_update_clean_downloads,app_updates::app_update_apply,window_behavior::close_behavior_get,window_behavior::close_behavior_set,window_behavior::window_close_action,download::download_limit_get, download::download_limit_set,project_association::project_association_get,project_association::project_association_set,storage::vault_storage_get,storage::vault_storage_set,storage::settings_read,storage::settings_write,storage::storage_info,storage::clear_cache,ui_locale::set_ui_language,open_author_profile,engine::location::engine_resolve_location,engine::location::engine_adopt_location,engine::install::engine_register_managed,engine::delete::engine_delete_preview, engine::delete::engine_delete, engine::engine_discard, engine::resume::engine_resume_forget, engine::resume::engine_resume_tasks, engine::resume::engine_resume_prepare, engine::resume::engine_resume_legacy_prepare, engine::install::engine_pending, engine::install::engine_recover, engine::install::engine_install, engine::install::engine_cancel, engine::install::engine_pause, engine::engine_catalog, engine::engine_prepare, engine::engine_launch, scan_engines, scan_projects, launch_project, project_actions::reveal_project, project_actions::choose_project_location, project_actions::project_delete_preview, project_actions::delete_project,
+        webview_policy::graphics_settings_get,webview_policy::graphics_settings_set,
         project_discovery::project_discovery_scan,project_discovery::project_discovery_cancel,
         project_scan_folders::list_scan_folders,project_scan_folders::set_scan_folders,project_scan_folders::refresh_projects,
         epic::epic_status, epic::epic_begin_login, epic_login::epic_cancel_login, epic_login::epic_reload_login,
@@ -220,7 +222,7 @@ pub fn run() {
             let background=if theme==tauri::Theme::Light {tauri::window::Color(243,246,250,255)} else {tauri::window::Color(16,19,24,255)};
             tauri::WebviewWindowBuilder::from_config(app,config)?
                 .theme(Some(theme)).background_color(background)
-                .additional_browser_args(crate::webview_policy::BROWSER_ARGUMENTS)
+                .additional_browser_args(crate::webview_policy::browser_arguments())
                 .data_directory(storage::root().join("WebView")).build()?;
             window_behavior::setup(app.handle())?;
             vault_queue::setup(app.handle());

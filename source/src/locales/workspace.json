@@ -12,7 +12,14 @@
     "Оформление": "Appearance",
     "Светлая": "Light",
     "Тёмная": "Dark",
-    "Не удалось загрузить настройки": "Could not load settings"
+    "Не удалось загрузить настройки": "Could not load settings",
+    "Аппаратное ускорение WebView2": "WebView2 hardware acceleration",
+    "Сейчас ускорение включено.": "Acceleration is currently enabled.",
+    "Сейчас ускорение отключено.": "Acceleration is currently disabled.",
+    "Включится после перезапуска.": "It will turn on after restart.",
+    "Отключится после перезапуска.": "It will turn off after restart.",
+    "Применяется сразу с учётом настроек анимации Windows.": "Changes take effect immediately and respect the Windows animation setting.",
+    "Не удалось сохранить настройку. Повторите попытку.": "Could not save this setting. Try again."
   },
   "de": {
     "Движки, проекты и материалы": "Engines, Projekte und Assets",
@@ -27,7 +34,14 @@
     "Оформление": "Darstellung",
     "Светлая": "Hell",
     "Тёмная": "Dunkel",
-    "Не удалось загрузить настройки": "Einstellungen konnten nicht geladen werden"
+    "Не удалось загрузить настройки": "Einstellungen konnten nicht geladen werden",
+    "Аппаратное ускорение WebView2": "WebView2-Hardwarebeschleunigung",
+    "Сейчас ускорение включено.": "Die Beschleunigung ist derzeit aktiviert.",
+    "Сейчас ускорение отключено.": "Die Beschleunigung ist derzeit deaktiviert.",
+    "Включится после перезапуска.": "Sie wird nach dem Neustart aktiviert.",
+    "Отключится после перезапуска.": "Sie wird nach dem Neustart deaktiviert.",
+    "Применяется сразу с учётом настроек анимации Windows.": "Änderungen gelten sofort und berücksichtigen die Windows-Einstellung für Animationen.",
+    "Не удалось сохранить настройку. Повторите попытку.": "Die Einstellung konnte nicht gespeichert werden. Versuche es erneut."
   },
   "it": {
     "Движки, проекты и материалы": "Motori, progetti e risorse",
@@ -42,7 +56,14 @@
     "Оформление": "Aspetto",
     "Светлая": "Chiaro",
     "Тёмная": "Scuro",
-    "Не удалось загрузить настройки": "Impossibile caricare le impostazioni"
+    "Не удалось загрузить настройки": "Impossibile caricare le impostazioni",
+    "Аппаратное ускорение WebView2": "Accelerazione hardware di WebView2",
+    "Сейчас ускорение включено.": "L’accelerazione è attiva.",
+    "Сейчас ускорение отключено.": "L’accelerazione è disattivata.",
+    "Включится после перезапуска.": "Si attiverà dopo il riavvio.",
+    "Отключится после перезапуска.": "Si disattiverà dopo il riavvio.",
+    "Применяется сразу с учётом настроек анимации Windows.": "Le modifiche sono immediate e rispettano le impostazioni di animazione di Windows.",
+    "Не удалось сохранить настройку. Повторите попытку.": "Impossibile salvare l’impostazione. Riprova."
   },
   "es": {
     "Движки, проекты и материалы": "Motores, proyectos y recursos",
@@ -57,7 +78,14 @@
     "Оформление": "Apariencia",
     "Светлая": "Claro",
     "Тёмная": "Oscuro",
-    "Не удалось загрузить настройки": "No se pudieron cargar los ajustes"
+    "Не удалось загрузить настройки": "No se pudieron cargar los ajustes",
+    "Аппаратное ускорение WebView2": "Aceleración de hardware de WebView2",
+    "Сейчас ускорение включено.": "La aceleración está activada.",
+    "Сейчас ускорение отключено.": "La aceleración está desactivada.",
+    "Включится после перезапуска.": "Se activará tras reiniciar.",
+    "Отключится после перезапуска.": "Se desactivará tras reiniciar.",
+    "Применяется сразу с учётом настроек анимации Windows.": "Los cambios se aplican al instante y respetan la configuración de animaciones de Windows.",
+    "Не удалось сохранить настройку. Повторите попытку.": "No se ha podido guardar el ajuste. Vuelve a intentarlo."
   },
   "fr": {
     "Движки, проекты и материалы": "Moteurs, projets et ressources",
@@ -72,7 +100,14 @@
     "Оформление": "Apparence",
     "Светлая": "Clair",
     "Тёмная": "Sombre",
-    "Не удалось загрузить настройки": "Impossible de charger les paramètres"
+    "Не удалось загрузить настройки": "Impossible de charger les paramètres",
+    "Аппаратное ускорение WebView2": "Accélération matérielle de WebView2",
+    "Сейчас ускорение включено.": "L’accélération est activée.",
+    "Сейчас ускорение отключено.": "L’accélération est désactivée.",
+    "Включится после перезапуска.": "Elle sera activée après le redémarrage.",
+    "Отключится после перезапуска.": "Elle sera désactivée après le redémarrage.",
+    "Применяется сразу с учётом настроек анимации Windows.": "Les modifications sont immédiates et respectent les paramètres d’animation de Windows.",
+    "Не удалось сохранить настройку. Повторите попытку.": "Impossible d’enregistrer ce paramètre. Réessayez."
   },
   "zh": {
     "Движки, проекты и материалы": "引擎、项目与资源",
@@ -87,7 +122,14 @@
     "Оформление": "外观",
     "Светлая": "浅色",
     "Тёмная": "深色",
-    "Не удалось загрузить настройки": "无法加载设置"
+    "Не удалось загрузить настройки": "无法加载设置",
+    "Аппаратное ускорение WebView2": "WebView2 硬件加速",
+    "Сейчас ускорение включено.": "当前已开启硬件加速。",
+    "Сейчас ускорение отключено.": "当前已关闭硬件加速。",
+    "Включится после перезапуска.": "重启后将开启。",
+    "Отключится после перезапуска.": "重启后将关闭。",
+    "Применяется сразу с учётом настроек анимации Windows.": "更改会立即生效，并遵循 Windows 的动画设置。",
+    "Не удалось сохранить настройку. Повторите попытку.": "无法保存此设置，请重试。"
   },
   "ja": {
     "Движки, проекты и материалы": "エンジン・プロジェクト・アセット",
@@ -102,7 +144,14 @@
     "Оформление": "外観",
     "Светлая": "ライト",
     "Тёмная": "ダーク",
-    "Не удалось загрузить настройки": "設定を読み込めませんでした"
+    "Не удалось загрузить настройки": "設定を読み込めませんでした",
+    "Аппаратное ускорение WebView2": "WebView2 のハードウェア アクセラレーション",
+    "Сейчас ускорение включено.": "現在、アクセラレーションは有効です。",
+    "Сейчас ускорение отключено.": "現在、アクセラレーションは無効です。",
+    "Включится после перезапуска.": "再起動後に有効になります。",
+    "Отключится после перезапуска.": "再起動後に無効になります。",
+    "Применяется сразу с учётом настроек анимации Windows.": "変更はすぐに適用され、Windows のアニメーション設定に従います。",
+    "Не удалось сохранить настройку. Повторите попытку.": "設定を保存できませんでした。もう一度お試しください。"
   },
   "ko": {
     "Движки, проекты и материалы": "엔진, 프로젝트 및 에셋",
@@ -117,6 +166,13 @@
     "Оформление": "모양",
     "Светлая": "라이트",
     "Тёмная": "다크",
-    "Не удалось загрузить настройки": "설정을 불러오지 못했습니다"
+    "Не удалось загрузить настройки": "설정을 불러오지 못했습니다",
+    "Аппаратное ускорение WebView2": "WebView2 하드웨어 가속",
+    "Сейчас ускорение включено.": "현재 가속이 켜져 있습니다.",
+    "Сейчас ускорение отключено.": "현재 가속이 꺼져 있습니다.",
+    "Включится после перезапуска.": "다시 시작하면 켜집니다.",
+    "Отключится после перезапуска.": "다시 시작하면 꺼집니다.",
+    "Применяется сразу с учётом настроек анимации Windows.": "변경 사항은 즉시 적용되며 Windows 애니메이션 설정을 따릅니다.",
+    "Не удалось сохранить настройку. Повторите попытку.": "설정을 저장할 수 없습니다. 다시 시도하세요."
   }
 }

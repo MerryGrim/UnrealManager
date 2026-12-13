@@ -409,7 +409,12 @@ fn validate_installed_build(root:&Path,app_name:&str,build:&str)->Result<bool,St
 }
 fn preview_build(build:&str)->bool{
     let app=build.split_once('-').and_then(|(version,_)|semver::Version::parse(version).ok()).map(|v|format!("UE_{}.{}",v.major,v.minor)).unwrap_or_default();
-    crate::release_channel::classify(&app,build,"",None)=="preview"
+    match crate::release_channel::classify(&app,build,"",None) {
+        "preview" => true,
+        "stable" => false,
+        _ => crate::release_channel::Cache::read(&crate::storage::cache().join("engine-channels.json"))
+            .published_preview(build),
+    }
 }
 fn workspace_reserve(verify:bool,raw_size:usize,has_file_work:bool)->u64{
     if verify && !has_file_work {
@@ -674,12 +679,13 @@ mod tests {
         let path=root.join("engines.json");
         let entries=vec![
             super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-60738873+++UE5+Release-5.9-Windows".into(),channel:"stable".into(),installed:vec![]},
+            super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-61469031+++UE5+Release-5.9-Windows".into(),channel:"unknown".into(),installed:vec![]},
             super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-70000000+++UE5+Release-5.9-Windows".into(),channel:"stable".into(),installed:vec![]},
             super::EngineRelease {app_name:"UE_5.8".into(),version:"5.8".into(),build:"5.8.4-58902052+++UE5+Release-5.8-Windows".into(),channel:"unknown".into(),installed:vec![]},
         ];
         super::save_catalog(&path,&entries).unwrap();
         let cached=super::cached_catalog(&path);
-        assert_eq!(cached.iter().map(|item|item.channel.as_str()).collect::<Vec<_>>(),vec!["preview","stable","stable"]);
+        assert_eq!(cached.iter().map(|item|item.channel.as_str()).collect::<Vec<_>>(),vec!["preview","stable","stable","stable"]);
         std::fs::remove_file(&path).unwrap();std::fs::remove_dir(&root).unwrap();
     }
     #[test]

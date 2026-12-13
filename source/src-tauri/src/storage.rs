@@ -124,7 +124,12 @@ pub fn initialize()->Result<(),String> {
     fs::create_dir_all(cache()).map_err(error)?;
     Ok(())
 }
-const KEYS:[&str;8]=["unreal-manager.language.v1","um-library-page-size","um-plugins-page-size","unreal-manager.download-history.v1","um-library-sort","unreal-manager.theme.v1","unreal-manager.dismissed-updates.v1","unreal-manager.dismissed-app-update-notices.v1"];
+const KEYS: &[&str] = &[
+    "unreal-manager.language.v1", "um-library-page-size", "um-plugins-page-size",
+    "unreal-manager.download-history.v1", "um-library-sort", "unreal-manager.theme.v1",
+    "unreal-manager.dismissed-updates.v1", "unreal-manager.dismissed-app-update-notices.v1",
+    "unreal-manager.animations.v1", crate::webview_policy::HARDWARE_KEY,
+];
 fn read_preferences()->Result<BTreeMap<String,String>,String> {
     let path=settings().join("preferences.json");
     if !path.exists(){return Ok(BTreeMap::new());}

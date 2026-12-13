@@ -15,7 +15,8 @@ use std::{
 const MAX_CACHE_BYTES: u64 = 1024 * 1024;
 const MAX_RECORDS: usize = 1024;
 const MAX_AGE: u64 = 24 * 60 * 60;
-const EVIDENCE_VERSION: u32 = 2;
+const UNKNOWN_MAX_AGE: u64 = 15 * 60;
+const EVIDENCE_VERSION: u32 = 3;
 
 // Public app/build projection of the 38 Windows Live catalog entries observed
 // on 2026-11-21. No account identifiers, installation paths or credentials.
@@ -143,9 +144,11 @@ fn published_build(app: &str, build: &str) -> Option<&'static str> {
     let (version, rest) = build.split_once('-')?;
     let changelist = rest.split('+').next()?.parse::<u64>().ok()?;
     match (app, version, changelist) {
-        // Epic Preview 2 build info, 2026-11-19 (CL and GitHub preview tag):
-        // https://forums.unrealengine.com/t/preview-2-unreal-engine-5-9-preview/2852840/42
-        ("UE_5.9", "5.9.0", 60_738_873) => Some("preview"),
+        // Epic publishes the Launcher changelist in each release description.
+        // Keep these three offline so pre-0.9.23 catalogs can be repaired on read.
+        // https://github.com/UnrealEngine/UnrealEngine/releases/tag/5.9.0-release
+        ("UE_5.9", "5.9.0", 60_351_404 | 60_738_873) => Some("preview"),
+        ("UE_5.9", "5.9.0", 61_469_031) => Some("stable"),
         // Epic's released hotfix plus the exact public crash-report build:
         // https://forums.unrealengine.com/t/5-7-4-hotfix-released/2705041
         // https://issues.unrealengine.com/issue/UE-282900
@@ -217,6 +220,79 @@ fn identifier_channel(app: &str, build: &str, label: &str) -> Option<&'static st
     } else {
         published_build(app, build)
     }
+}
+
+// The public repository starts with UE 5.9. The version and Release branch are
+// shared by previews and final builds. Match the Launcher changelist as well.
+fn launcher_key(asset: &EpicAsset) -> Option<&str> {
+    if asset.namespace != "ue" || !matches!(asset.label_name.as_str(), "Live" | "Live-Windows") {
+        return None;
+    }
+    let (key, branch) = asset.build_version.split_once("+++")?;
+    let (number, cl) = key.split_once('-')?;
+    let version = semver::Version::parse(number).ok()?;
+    let line = format!("{}.{}", version.major, version.minor);
+    if (version.major, version.minor) < (5, 9)
+        || !version.pre.is_empty()
+        || !version.build.is_empty()
+        || !cl.parse::<u64>().is_ok_and(|n| n > 0)
+        || asset.app_name != format!("UE_{line}")
+        || branch != format!("UE{}+Release-{line}-Windows", version.major)
+    {
+        return None;
+    }
+    Some(key)
+}
+
+fn release_entry(release: &Value) -> Option<(String, &'static str)> {
+    if release["draft"].as_bool()? {
+        return None;
+    }
+    let (version, suffix) = release["tag_name"].as_str()?.split_once('-')?;
+    let parsed = semver::Version::parse(version).ok()?;
+    if !parsed.pre.is_empty() || !parsed.build.is_empty() {
+        return None;
+    }
+    let (channel, description) = match (release["prerelease"].as_bool()?, suffix) {
+        (false, "release") => ("stable", version.to_owned()),
+        (true, suffix) => {
+            let number = suffix.strip_prefix("preview-")?.parse::<u32>().ok()?;
+            if number == 0 {
+                return None;
+            }
+            ("preview", format!("{version} Preview {number}"))
+        }
+        _ => return None,
+    };
+    // Only the release's own build statement counts. Later lines may discuss
+    // older builds or list fixes with unrelated changelist numbers.
+    let line = release["body"]
+        .as_str()?
+        .trim_start()
+        .lines()
+        .next()?
+        .trim_end();
+    let prefix = format!("Unreal Engine source code for version {description} (changelist ");
+    let cl = line
+        .strip_prefix(&prefix)?
+        .trim_end_matches('.')
+        .strip_suffix(')')?;
+    if !cl.bytes().all(|byte| byte.is_ascii_digit()) || cl.parse::<u64>().ok()? == 0 {
+        return None;
+    }
+    Some((format!("{version}-{cl}"), channel))
+}
+
+fn published_channels(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
+    let releases: Vec<Value> = serde_json::from_slice(bytes).ok()?;
+    let mut builds = BTreeMap::new();
+    for (key, channel) in releases.iter().take(100).filter_map(release_entry) {
+        let entry = builds.entry(key).or_insert_with(|| channel.to_owned());
+        if channel == "preview" {
+            *entry = "preview".into();
+        }
+    }
+    Some(builds)
 }
 
 /// Historical HotFix evidence survives an unavailable catalog request, but stays
@@ -370,6 +446,8 @@ pub(crate) fn fingerprint(asset: &EpicAsset) -> String {
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Cache {
     records: BTreeMap<String, Record>,
+    #[serde(default)]
+    published: BTreeMap<String, String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Record {
@@ -401,6 +479,7 @@ impl Cache {
             }
             let cache: Self = serde_json::from_slice(&bytes).ok()?;
             if cache.records.len() > MAX_RECORDS
+                || cache.published.len() > MAX_RECORDS
                 || cache.records.iter().any(|(key, record)| {
                     key.len() != 64
                         || !key.bytes().all(|b| b.is_ascii_hexdigit())
@@ -418,11 +497,68 @@ impl Cache {
             .get(&fingerprint(asset))
             .filter(|r| {
                 let current = now();
+                let age_limit = if r.channel == "unknown" {
+                    UNKNOWN_MAX_AGE
+                } else {
+                    MAX_AGE
+                };
                 r.evidence_version == EVIDENCE_VERSION
                     && r.checked_at <= current
-                    && current - r.checked_at < MAX_AGE
+                    && current - r.checked_at < age_limit
             })
             .map(|r| r.channel.as_str())
+    }
+    pub(crate) fn published_preview(&self, build: &str) -> bool {
+        let key = build.split('+').next().unwrap_or_default();
+        self.published
+            .get(key)
+            .is_some_and(|channel| channel == "preview")
+    }
+
+    pub(crate) async fn resolve_unknown(
+        &mut self,
+        assets: &[&EpicAsset],
+        channels: &mut BTreeMap<String, String>,
+    ) -> bool {
+        let candidates: Vec<_> = assets
+            .iter()
+            .filter_map(|asset| {
+                let key = launcher_key(asset)?;
+                let channel = channels.get(&fingerprint(asset))?;
+                (channel == "unknown").then_some((*asset, key))
+            })
+            .collect();
+        if candidates.is_empty() {
+            return false;
+        }
+        if candidates
+            .iter()
+            .any(|(_, key)| !self.published.contains_key(*key))
+        {
+            // One public request for the whole catalog. No Epic credentials,
+            // installed paths or account identifiers are sent to GitHub.
+            let request = crate::app_updates::github_releases("UnrealEngine/UnrealEngine");
+            if let Ok(Ok(bytes)) =
+                tokio::time::timeout(std::time::Duration::from_secs(5), request).await
+            {
+                if let Some(entries) = published_channels(&bytes) {
+                    if self.published.len() + entries.len() > MAX_RECORDS {
+                        self.published.clear();
+                    }
+                    self.published.extend(entries);
+                }
+            }
+        }
+        for (asset, key) in candidates {
+            let channel = match self.published.get(key).map(String::as_str) {
+                Some("stable") => "stable",
+                Some("preview") => "preview",
+                _ => "unknown",
+            };
+            channels.insert(fingerprint(asset), channel.to_owned());
+            self.insert(asset, channel);
+        }
+        true
     }
     pub(crate) fn insert(&mut self, asset: &EpicAsset, channel: &str) {
         if !matches!(channel, "stable" | "preview" | "unknown") {
@@ -464,6 +600,86 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn public_releases_match_a_future_line_by_version_and_changelist() {
+        let feed = serde_json::json!([
+            {"draft":false, "prerelease":true, "tag_name":"5.10.0-preview-2",
+             "body":"Unreal Engine source code for version 5.10.0 Preview 2 (changelist 71000001).\r\nMore information"},
+            {"draft":false, "prerelease":false, "tag_name":"5.10.0-release",
+             "body":"Unreal Engine source code for version 5.10.0 (changelist 72000002).\nMore information"},
+            {"draft":false, "prerelease":false, "tag_name":"5.10.1-release",
+             "body":"Unreal Engine source code for version 5.10.1 (changelist 73000003)."}
+        ]);
+        let mut cache = Cache::default();
+        cache.published = published_channels(&serde_json::to_vec(&feed).unwrap()).unwrap();
+        let assets =
+            ["5.10.0-71000001", "5.10.0-72000002", "5.10.1-73000003"].map(|key| EpicAsset {
+                namespace: "ue".into(),
+                app_name: "UE_5.10".into(),
+                build_version: format!("{key}+++UE5+Release-5.10-Windows"),
+                label_name: "Live-Windows".into(),
+                ..Default::default()
+            });
+        let mut channels = assets
+            .iter()
+            .map(|a| (fingerprint(a), "unknown".to_owned()))
+            .collect();
+        let refs = assets.iter().collect::<Vec<_>>();
+        assert!(cache.resolve_unknown(&refs, &mut channels).await);
+        for (asset, channel) in assets.iter().zip(["preview", "stable", "stable"]) {
+            assert_eq!(channels[&fingerprint(asset)], channel);
+            assert_eq!(cache.get(asset), Some(channel));
+            assert_eq!(
+                cache.published_preview(&asset.build_version),
+                channel == "preview"
+            );
+        }
+        channels.insert(fingerprint(&assets[1]), "preview".into());
+        assert!(!cache.resolve_unknown(&refs, &mut channels).await);
+        assert_eq!(channels[&fingerprint(&assets[1])], "preview");
+        let mut other = assets[1].clone();
+        other.label_name = "Dev".into();
+        assert_eq!(launcher_key(&other), None);
+        other.label_name = "Live".into();
+        other.app_name = "UE_5.11".into();
+        assert_eq!(launcher_key(&other), None);
+        other.app_name = "UE_5.10".into();
+        other.build_version = "5.10.0-72000002+++UE5+Release-5.11-Windows".into();
+        assert_eq!(launcher_key(&other), None);
+    }
+
+    #[test]
+    fn ignore_unpublished_mismatched_and_ambiguous_release_descriptions() {
+        let mut item = serde_json::json!({"draft":true,"prerelease":false,"tag_name":"5.10.0-release",
+            "body":"Unreal Engine source code for version 5.10.0 (changelist 72000002)."});
+        assert!(release_entry(&item).is_none());
+        item["draft"] = false.into();
+        item["prerelease"] = true.into();
+        assert!(release_entry(&item).is_none());
+        item["prerelease"] = false.into();
+        for body in [
+            "Unreal Engine source code for version 5.10.1 (changelist 72000002).",
+            "Unreal Engine source code for version 5.10.0 Preview 1 (changelist 72000002).",
+            "Unreal Engine source code for version 5.10.0 (changelist 0).",
+            "A fix in changelist 72000002.",
+        ] {
+            item["body"] = body.into();
+            assert!(release_entry(&item).is_none());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "live public Epic GitHub release feed"]
+    async fn live_epic_releases_identify_both_previews_and_final() {
+        let bytes = crate::app_updates::github_releases("UnrealEngine/UnrealEngine")
+            .await
+            .unwrap();
+        let builds = published_channels(&bytes).unwrap();
+        assert_eq!(builds["5.9.0-60351404"], "preview");
+        assert_eq!(builds["5.9.0-60738873"], "preview");
+        assert_eq!(builds["5.9.0-61469031"], "stable");
+    }
     #[test]
     fn observed_windows_live_catalog_keeps_all_37_hotfixes_and_one_preview() {
         let mut counts = BTreeMap::new();
@@ -611,6 +827,21 @@ mod tests {
     #[test]
     fn official_exact_build_evidence_does_not_classify_entire_branches() {
         for (app, build, expected) in [
+            (
+                "UE_5.9",
+                "5.9.0-60351404+++UE5+Release-5.9-Windows",
+                "preview",
+            ),
+            (
+                "UE_5.9",
+                "5.9.0-61469031+++UE5+Release-5.9-Windows",
+                "stable",
+            ),
+            (
+                "UE_5.9",
+                "5.9.0-61469032+++UE5+Release-5.9-Windows",
+                "unknown",
+            ),
             (
                 "UE_5.9",
                 "5.9.0-60738873+++UE5+Release-5.9-Windows",
@@ -774,6 +1005,9 @@ mod tests {
         cache.records.get_mut(&key).unwrap().checked_at = now() + MAX_AGE;
         assert_eq!(cache.get(&asset), None);
         cache.records.get_mut(&key).unwrap().checked_at = now() - MAX_AGE;
+        assert_eq!(cache.get(&asset), None);
+        cache.insert(&asset, "unknown");
+        cache.records.get_mut(&key).unwrap().checked_at = now() - UNKNOWN_MAX_AGE;
         assert_eq!(cache.get(&asset), None);
     }
     #[test]

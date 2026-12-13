@@ -198,10 +198,13 @@ fn candidate(releases: Vec<GithubRelease>, current: &str, channel: &str) -> Resu
         ["update-manifest.json", "update-manifest.sig"].into_iter().all(|name| r.assets.iter().any(|a| a.name == name && a.state == "uploaded" && a.size > 0 && a.browser_download_url == asset_url(tag,name)))
     }).max_by_key(|r| semver::Version::parse(r.tag_name.trim_start_matches('v')).unwrap()))
 }
-async fn query(channel: &str) -> Result<Option<(Release,Vec<u8>,Vec<u8>,Manifest)>, String> {
-    let response = client(false)?.get(format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"))
+pub(crate) async fn github_releases(repository: &'static str) -> Result<Vec<u8>, String> {
+    let response = client(false)?.get(format!("https://api.github.com/repos/{repository}/releases?per_page=100"))
         .header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").send().await.map_err(|_| "Не удалось проверить обновления. Проверьте подключение к интернету.")?;
-    let bytes = read_response(response,2*1024*1024).await?;
+    read_response(response, 2 * 1024 * 1024).await
+}
+async fn query(channel: &str) -> Result<Option<(Release,Vec<u8>,Vec<u8>,Manifest)>, String> {
+    let bytes = github_releases(REPOSITORY).await?;
     let releases: Vec<GithubRelease> = serde_json::from_slice(&bytes).map_err(|_| "Некорректный список релизов GitHub.")?;
     let Some(release) = candidate(releases,env!("CARGO_PKG_VERSION"),channel)? else { return Ok(None); };
     let version = release.tag_name.strip_prefix('v').unwrap();
@@ -316,14 +319,18 @@ pub async fn app_update_clean_downloads(version: Option<String>) -> Result<Clean
     let staged = version.is_some_and(|v| staged_directory(&v).is_ok());
     Ok(CleanupResult { removed_bytes, staged, error })
 }
+fn reuse_daily_check(manual: bool, startup: bool, last_attempt: u64, timestamp: u64) -> bool {
+    !manual && !startup && last_attempt <= timestamp && timestamp - last_attempt < DAY
+}
+
 #[tauri::command]
-pub async fn app_update_check(manual: bool) -> Result<CheckResult, String> {
+pub async fn app_update_check(manual: bool, startup: Option<bool>) -> Result<CheckResult, String> {
     let _guard = CHECK.try_lock().map_err(|_| "Проверка или загрузка обновления уже выполняется.")?;
     if !mode()?.1 { return Ok(empty("disabled")); }
     let options = OPTIONS.lock().map_err(err)?.clone();
     if !manual && !options.enabled { return Ok(empty("disabled")); }
     let timestamp = now();
-    if !manual && timestamp.saturating_sub(options.last_attempt) < DAY {
+    if reuse_daily_check(manual, startup.unwrap_or(false), options.last_attempt, timestamp) {
         let next_check_at = options.last_attempt.saturating_add(DAY);
         let cached = read_file(&crate::storage::cache().join("app-updates.json"),65536).ok().and_then(|b| serde_json::from_slice::<Cached>(&b).ok());
         if let Some(mut cached) = cached.filter(|c| c.channel == options.channel && c.current == env!("CARGO_PKG_VERSION")) {
@@ -422,6 +429,15 @@ pub async fn app_update_apply(app: tauri::AppHandle, version: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_and_manual_checks_bypass_recent_results_but_background_checks_wait() {
+        let last = 2 * DAY;
+        assert!(!reuse_daily_check(false, true, last, last + 1));
+        assert!(!reuse_daily_check(true, false, last, last + 1));
+        assert!(reuse_daily_check(false, false, last, last + DAY - 1));
+        assert!(!reuse_daily_check(false, false, last, last + DAY));
+        assert!(!reuse_daily_check(false, false, last, last - 1));
+    }
     #[test]
     fn cleanup_removes_staged_packages_and_completed_helpers_but_preserves_other_files() {
         let root = std::env::temp_dir().join(format!("um-clean-downloads-{}",uuid::Uuid::new_v4()));

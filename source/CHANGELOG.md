@@ -1,5 +1,13 @@
 # Change notes
 
+## 0.9.23
+
+- Show UE 5.9.0 build 61469031 in stable releases and keep both preview builds separate, including in existing offline catalogs.
+- Match ambiguous new Windows builds against the exact version and changelist in Epic's public GitHub releases.
+- Check for app updates at every launch when automatic checks are enabled. The centered notice shows release notes and lets you start the update or defer it until the next launch.
+- Add spacing below the app update buttons.
+- Add two controls under **Settings → Interface**. Animation changes take effect immediately. WebView2 hardware acceleration is off by default and changes take effect after restarting the app. Continuous background rendering stays off.
+
 ## 0.9.22
 
 - Browse Fab and older purchases in separate library tabs.

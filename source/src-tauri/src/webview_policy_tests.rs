@@ -1,4 +1,4 @@
-use super::BROWSER_ARGUMENTS;
+use super::{arguments, SOFTWARE_FLAGS};
 
 #[test]
 fn policy_retains_the_locked_wry_webview2_defaults() {
@@ -10,7 +10,8 @@ fn policy_retains_the_locked_wry_webview2_defaults() {
         .expect("Locked Wry package");
     assert!(package.lines().any(|line| line == "version = \"0.55.1\""));
 
-    let flags: Vec<_> = BROWSER_ARGUMENTS.split_whitespace().collect();
+    let flags: Vec<_> = arguments(true).split_whitespace().collect();
+    assert_eq!(arguments(false), format!("{} {SOFTWARE_FLAGS}", arguments(true)));
     let features: Vec<_> = flags.iter()
         .filter_map(|flag| flag.strip_prefix("--disable-features="))
         .collect();
@@ -25,9 +26,10 @@ fn policy_retains_the_locked_wry_webview2_defaults() {
 
 #[test]
 fn software_policy_has_both_switches_without_security_or_debug_overrides() {
-    let flags: Vec<_> = BROWSER_ARGUMENTS.split_whitespace().collect();
+    let flags: Vec<_> = arguments(false).split_whitespace().collect();
     for required in ["--disable-gpu", "--disable-gpu-compositing"] {
         assert_eq!(flags.iter().filter(|flag| **flag == required).count(), 1);
+        assert!(!arguments(true).split_whitespace().any(|flag| flag == required));
     }
     for forbidden in ["--enable-gpu", "--disable-web-security", "--no-sandbox",
         "--disable-gpu-sandbox", "--remote-debugging", "--proxy-server"] {
@@ -53,8 +55,8 @@ fn all_current_webview_constructors_set_the_shared_api_policy_before_build() {
             assert!(rest.starts_with("new(") || rest.starts_with("from_config("),
                 "Review an unfamiliar WebView constructor: {name}");
             let chain = rest.split_once(".build(").expect("Builder reaches build").0;
-            assert!(chain.contains(".additional_browser_args(crate::webview_policy::BROWSER_ARGUMENTS)"),
-                "Missing programmatic software policy before build: {name}");
+            assert!(chain.contains(".additional_browser_args(crate::webview_policy::browser_arguments())"),
+                "Missing shared rendering policy before build: {name}");
             assert_eq!(chain.matches(".additional_browser_args(").count(), 1,
                 "A later argument setter could replace the policy: {name}");
             found += 1;
@@ -67,10 +69,9 @@ fn all_current_webview_constructors_set_the_shared_api_policy_before_build() {
 
 #[test]
 fn environment_fallback_remains_before_starting_the_application() {
-    let main = include_str!("main.rs");
-    let setup = main.find("\"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS\"")
-        .expect("Existing environment fallback retained");
-    let run = main.find("unreal_manager_lib::run();").expect("Normal application entry");
+    let main = include_str!("lib.rs");
+    let setup = main.find("webview_policy::configure_environment();")
+        .expect("Apply the saved graphics mode");
+    let run = main.find("tauri::Builder::default()").expect("Normal application entry");
     assert!(setup < run);
-    assert!(main[setup..run].contains("\"--disable-gpu --disable-gpu-compositing\""));
 }

@@ -4,8 +4,8 @@ An independent, lightweight Unreal Engine manager for **Windows x64**.
 Manage engines, projects, Fab assets, Vault content and plugins in one desktop
 application, without a game storefront.
 
-**Version 0.9.22.** Update from 0.9.13 through 0.9.21 under **Settings → App updates**.
-See the [0.9.22 change notes](source/CHANGELOG.md).
+**Version 0.9.23.** Update from 0.9.13 through 0.9.22 under **Settings → App updates**.
+See the [0.9.23 change notes](source/CHANGELOG.md).
 
 **Upgrading from 0.9.12 or older:** install 0.9.13 manually once with Setup or
 the portable ZIP, preserving your existing profile. This release establishes a
@@ -69,8 +69,9 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
   by SHA-1 and download missing components, even without old Epic/UM metadata.
   Unknown files remain in place and conflicting content blocks replacement.
 - Browse separate stable and preview engine groups. The Windows catalogue keeps
-  UE 4.0–4.27 and 5.0–5.8 hotfixes in **Stable releases** and UE 5.9 Preview 2 in
-  **Preview versions**. Unresolved entries show **Channel unconfirmed**.
+  UE 4.0–4.27 and 5.0–5.8 hotfixes and the final UE 5.9 build in **Stable releases**.
+  Earlier UE 5.9 preview builds appear in **Preview versions**. Unresolved
+  entries show **Channel unconfirmed**.
 - Recheck prerequisite receipts after a Windows reinstall, including when
   portable settings were copied from the previous system.
 - Check access rights before fresh engine installs, updates and resumes. A
@@ -95,7 +96,7 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
   descriptions before downloading,
   including complete projects outside the local Vault and catalogue plugins.
   Verified results are cached; new, changed or expired records are checked during
-  synchronization, with visible progress and a retry notice for unresolved types.
+  synchronization, with visible progress. Refresh the library to retry unresolved types.
   This stage reads metadata and package descriptions; asset files and chunks
   are not downloaded.
 - Recognize complete projects from the selected package manifest, reuse matching
@@ -119,8 +120,6 @@ priority ordering, project copying, engine installation and Editor launch, and
 removal of the test installation. These checks cover specific builds and a tested
 Windows environment; clean-Windows setup and every Epic/Fab scenario remain
 outside that acceptance scope. Website screenshots use fictional demonstration data.
-Retained version 0.9.0 images show the earlier dark interface and do not depict the
-0.9.8 integrated header or light theme.
 Acceptance of the new batch-redemption workflow is recorded separately from those
 earlier account and transfer checks.
 
@@ -130,10 +129,15 @@ installer and portable package were built and their files checked; the app and
 Setup were not launched. No new real Epic transfer, user-engine modification or
 prerequisite execution was verified in this release check. See
 [existing-engine behavior and limits](source/ENGINE-DISCOVERY.md).
-GitHub application updates support installed and portable editions. **Settings → App updates** offers
-stable/beta channels, background checks at startup and once a day while the app is open,
-manual checks, verified downloads and apply with restart. When a release is available,
-a centered notice opens the update page or can be dismissed for that version.
+
+## App updates
+
+GitHub application updates support installed and portable editions. In
+**Settings → App updates**, choose the stable or beta channel, check manually
+or enable automatic checks. With automatic checks enabled, the app checks
+for a new release at every launch and once a day while it stays open.
+The update dialog shows the release notes and lets you update now or defer
+until the next launch. The app verifies the download before restarting.
 **Clear downloaded packages** removes staged app updates and reports the space freed. A pending update can be downloaded again.
 No update service or permanent helper is installed.
 Version 0.9.13 is a manual upgrade: it publishes no automatic-update manifest or
@@ -146,20 +150,25 @@ explicit confirmation and a backup is planned for a later update.
 
 ## Lightweight rendering
 
-The React/TypeScript interface and Rust backend are packaged with Tauri. All
-WebView2 windows, including Epic login and redemption, are configured with
-`--disable-gpu --disable-gpu-compositing` before creation. There are no WebGL
-effects, animated canvases or continuous decorative rendering loops.
+Unreal Manager defaults to software rendering. It sets
+`--disable-gpu --disable-gpu-compositing` before creating any WebView2 windows,
+including Epic sign-in and key redemption.
 
-Software-rendering configuration is distinct from measured GPU activity on a
-particular machine. See the [runtime measurement procedure](verification/README.md).
-Windows desktop composition is outside the application's rendering policy.
+In **Settings → Interface**, you can enable WebView2 hardware acceleration.
+Fully quit the app and reopen it to apply a change to this setting. Minimizing
+to the tray keeps the current mode. The animation switch takes effect immediately
+and respects Windows reduced motion settings. Continuous background rendering
+stays off in both modes.
 
-## Download 0.9.22
+The selected mode does not tell you which GPU is active. See the
+[runtime measurement procedure](verification/README.md) to check GPU activity
+on your computer.
 
-[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.22/UnrealManager-0.9.22-Windows-x64-Setup.exe) ·
-[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.22/UnrealManager-0.9.22-Windows-x64-Portable.zip) ·
-[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.22)
+## Download 0.9.23
+
+[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.23/UnrealManager-0.9.23-Windows-x64-Setup.exe) ·
+[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.23/UnrealManager-0.9.23-Windows-x64-Portable.zip) ·
+[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.23)
 
 The installer installs for the current user. For portable use, extract the ZIP to
 a writable directory and keep `portable.marker` beside `unreal-manager.exe`.

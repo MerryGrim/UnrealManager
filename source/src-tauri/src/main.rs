@@ -64,14 +64,6 @@ fn main() {
         Ok(false)=>{},
         Err(error)=>{unreal_manager_lib::report_app_update_error(&error);return;}
     }
-    // WebView2 normally uses Chromium GPU compositing. For this launcher the
-    // default requests software rendering. Validate GPU activity on each
-    // target system; Chromium flags alone do not prove a hardware power state.
-    std::env::set_var(
-        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-        "--disable-gpu --disable-gpu-compositing"
-    );
-
     unreal_manager_lib::run();
 }
 

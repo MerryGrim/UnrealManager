@@ -6,6 +6,7 @@ const {root, outputDirectory, esbuild, playwright, browserLaunchOptions} = requi
 // Synthetic public catalogue responses only. No native app, account or cache is changed.
 const entry = (appName, build, channel) => ({appName, version:appName.replace('UE_', ''), build, ...(channel === undefined ? {} : {channel}), installed:[]});
 const actualPreviewBuild = '5.9.0-60738873+++UE5+Release-5.9-Windows';
+const actualFinalBuild = '5.9.0-61469031+++UE5+Release-5.9-Windows';
 const stable = entry('UE_5.8', '5.8.3-58210709', 'stable');
 const preview = entry('UE_5.9', actualPreviewBuild, 'preview');
 const unknown = entry('UE_5.7', '5.7.0-12345', 'unknown');
@@ -161,7 +162,31 @@ const correctedLegacyCatalog = require('./fixtures/engine-catalog-legacy-ipc.jso
       check('A user selection made while fresh catalogue metadata is pending is preserved');await page.close();
     }
     {
-      const sameVersionStable=entry('UE_5.9','5.9.0-70000000','stable');
+      const final = entry('UE_5.9', actualFinalBuild, 'stable');
+      const page = await open([{...final, channel:'unknown'}]);
+      assert.equal(await group(page,'Канал не подтверждён').getAttribute('aria-pressed'),'true');
+      assert.equal(await page.locator('.engine-channel-unverified').count(),1);
+      await finish(page,[final,stable]);
+      assert.equal(await group(page,'Основные релизы').getAttribute('aria-pressed'),'true');
+      assert.deepEqual(await page.locator('.engine-tile-version').allTextContents(),['5.9.0','5.8.3']);
+      assert.equal(await page.locator('.engine-channel-unverified').count(),0);
+      await page.screenshot({path:path.join(outputDirectory,'engine-channel-59-final.png'),animations:'disabled'});
+      for (const name of ['Превью-версии','Канал не подтверждён']) {
+        await group(page,name).click();
+        assert.equal(await tile(page,'5.9.0').count(),0);
+      }
+      check('Fresh UE 5.9.0 CL 61469031 moves from the old unknown group to Main only');
+      await refresh(page,[preview,stable]);
+      await group(page,'Основные релизы').click();
+      assert.equal(await tile(page,'5.9.0').count(),0);
+      await group(page,'Превью-версии').click();
+      await tile(page,'5.9.0').waitFor();
+      assert.equal(await page.locator('.engine-channel-unverified').count(),0);
+      check('UE 5.9 Preview 2 CL 60738873 stays in Preview when the same app ID previously held the final build');
+      await page.close();
+    }
+    {
+      const sameVersionStable=entry('UE_5.9',actualFinalBuild,'stable');
       const sameVersionPreview=entry('UE_5.9_Preview2','5.9.0-60738873','preview');
       const page=await open([sameVersionStable,sameVersionPreview]);
       await tile(page,'5.9.0').waitFor();assert.equal(await tile(page,'5.9.0').count(),1);

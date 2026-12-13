@@ -956,6 +956,7 @@ pub(crate) async fn engine_release_channels(
             changed = true;
         }
     }
+    changed |= cache.resolve_unknown(&missing, &mut channels).await;
     if changed { cache.save(&path); }
     channels
 }
