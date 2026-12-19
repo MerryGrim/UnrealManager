@@ -44,16 +44,20 @@ asset, build, and label without storing credentials.
 Epic may publish a later Windows package without changing the version of the
 [source release](https://github.com/UnrealEngine/UnrealEngine/releases/tag/5.9.0-release).
 For example, the Launcher moved from 5.9.0 CL 61469031 to 5.9.0 CL 61742225.
-For a Windows Live build on the matching release branch, a higher changelist
-than a published final counts as stable only for that same full version.
-An explicit Preview marker or an exact published Preview takes precedence.
-The offline catalogue uses the same rule with saved release information.
+Once Epic publishes a final release, the manager recognizes later Windows Live
+repacks and hotfixes on that release branch. The changelist must be higher
+than the published final, and the patch number must be the same or higher.
+For example, a 5.9.1 package matching these conditions qualifies even if Epic
+has only published the 5.9.0 release on GitHub. The manager knows the 5.9.0
+final build offline and uses cached [Epic releases](https://github.com/UnrealEngine/UnrealEngine/releases)
+for future branches. A Preview alone cannot establish a stable branch.
+Explicit Preview markers and exact published Preview builds take precedence.
+The offline catalogue rechecks unconfirmed entries against the same rules.
 
 When channel metadata is missing, the Windows Launcher catalogue also
 recognizes hotfixes from the released UE 4.0–4.27 and UE 5.0–5.8 series.
 The application name, version, changelist and Launcher branch must agree.
 [Epic documents the patch component as the hotfix number](https://dev.epicgames.com/documentation/en-us/unreal-engine/install-unreal-engine#apply-hotfix-updates).
-Explicit preview evidence takes precedence.
 
 Validation for 0.9.13: 395 Rust tests passed, with 0 failures and 6 ignored tests.
 The engine UI and translation checks passed using synthetic native responses.

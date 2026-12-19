@@ -4,8 +4,8 @@ An independent, lightweight Unreal Engine manager for **Windows x64**.
 Manage engines, projects, Fab assets, Vault content and plugins in one desktop
 application, without a game storefront.
 
-**Version 0.9.27.** Update from 0.9.13 through 0.9.26 under **Settings → App updates**.
-See the [0.9.27 change notes](source/CHANGELOG.md).
+**Version 0.9.28.** Update from 0.9.13 through 0.9.27 under **Settings → App updates**.
+See the [0.9.28 change notes](source/CHANGELOG.md).
 
 **Upgrading from 0.9.12 or older:** install 0.9.13 manually once with Setup or
 the portable ZIP, preserving your existing profile. This release establishes a
@@ -77,12 +77,15 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
   by SHA-1 and download missing components, even without old Epic/UM metadata.
   Unknown files remain in place and conflicting content blocks replacement.
 - Browse separate stable and preview engine groups. The Windows catalogue keeps
-  UE 4.0–4.27 and 5.0–5.8 hotfixes and the final UE 5.9 build in **Stable releases**.
+  UE 4.0–4.27 and 5.0–5.8 hotfixes, UE 5.9 and later hotfixes on confirmed
+  release branches in **Stable releases**.
   Earlier UE 5.9 preview builds appear in **Preview versions**. Unresolved
   entries show **Channel unconfirmed**.
 - Recheck prerequisite receipts after a Windows reinstall, including when
   portable settings were copied from the previous system.
-- Check access rights before fresh engine installs, updates and resumes. A
+- Check access rights before fresh engine installs, updates and resumes.
+  Each pass reuses successful directory checks for sibling files and
+  checks locks and removal rights for each file being replaced. A
   temporary headless UAC helper handles only the mandatory Epic registration
   record when needed; the application and Epic session remain in the original
   user profile. Canceling keeps the saved task. Protected engine folders require
@@ -172,11 +175,11 @@ The selected mode does not tell you which GPU is active. See the
 [runtime measurement procedure](verification/README.md) to check GPU activity
 on your computer.
 
-## Download 0.9.27
+## Download 0.9.28
 
-[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.27/UnrealManager-0.9.27-Windows-x64-Setup.exe) ·
-[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.27/UnrealManager-0.9.27-Windows-x64-Portable.zip) ·
-[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.27)
+[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.28/UnrealManager-0.9.28-Windows-x64-Setup.exe) ·
+[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.28/UnrealManager-0.9.28-Windows-x64-Portable.zip) ·
+[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.28)
 
 The installer installs for the current user. For portable use, extract the ZIP to
 a writable directory and keep `portable.marker` beside `unreal-manager.exe`.

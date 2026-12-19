@@ -8,7 +8,12 @@ impl Fixture{
         let id=uuid::Uuid::new_v4().to_string();let root=parent.join(format!("um-access-test-{id}"));fs::create_dir(&root).unwrap();
         Self{root,parent,id,#[cfg(windows)]acls:Vec::new()}
     }
-    fn file(&self,name:&str)->PathBuf{let path=self.root.join(name);fs::create_dir_all(path.parent().unwrap()).unwrap();fs::write(&path,b"own fixture").unwrap();path}
+    fn file(&self,name:&str)->PathBuf{
+        let path = self.root.join(name.split('/').collect::<PathBuf>());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path,b"own fixture").unwrap();
+        path
+    }
     #[cfg(windows)]
     fn dacl(&mut self,path:&Path,sddl:&str){
         self.acls.push((path.into(),security::get(path)));
@@ -53,6 +58,97 @@ fn readonly_is_explicit_and_never_misclassified_as_uac(){
 fn contextual_errors_retain_operation_path_and_os_code(){
     let path=Path::new("X:/Fixture/engine/file");let text=contextual("rename",path,std::io::Error::from_raw_os_error(5));
     assert!(text.contains("rename")&&text.contains("X:/Fixture/engine/file")&&text.contains('5'));
+}
+
+fn two_replacements() -> [super::super::install::Operation; 2] {
+    ["Engine/a", "Engine/b"].map(|name| super::super::install::Operation {
+        name: name.into(), old_hash: Some("old".into()), new_hash: Some("new".into()),
+    })
+}
+
+#[test]
+fn pass_checks_each_existing_target_backup_and_staged_source() {
+    for folder in ["root/Engine", "stage/originals/Engine", "stage/files/Engine"] {
+        let f = Fixture::new();
+        let first = f.file(&format!("{folder}/a"));
+        let second = f.file(&format!("{folder}/b"));
+        let mut permissions = fs::metadata(&second).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&second, permissions).unwrap();
+        let error = operations(&f.root.join("root"), &f.root.join("stage"),
+            &two_replacements(), "engineFiles").unwrap_err();
+        assert!(error.contains("только для чтения") && error.contains(second.to_str().unwrap()), "{error}");
+        assert_eq!(fs::read(first).unwrap(), b"own fixture");
+        assert_eq!(fs::read(second).unwrap(), b"own fixture");
+    }
+}
+
+#[test]
+fn next_pass_rechecks_parent_and_keeps_per_file_progress() {
+    let f = Fixture::new();
+    let root = f.root.join("root");
+    let stage = f.root.join("stage");
+    let ops = two_replacements();
+    let mut progress = Vec::new();
+    operations_reported(&root, &stage, &ops, "engineFiles", |done, total, name| {
+        progress.push((done, total, name.map(str::to_owned)));
+    }).unwrap();
+    assert_eq!(progress.first(), Some(&(0, 2, None)));
+    assert_eq!(progress.last(), Some(&(2, 2, Some("Engine/b".into()))));
+    assert!(!root.exists() && !stage.exists());
+    let blocker = f.file("root/Engine");
+    let error = operations(&root, &stage, &ops, "recovery").unwrap_err();
+    assert!(error.contains(blocker.to_str().unwrap()), "{error}");
+    assert_eq!(fs::read(blocker).unwrap(), b"own fixture");
+}
+
+#[cfg(windows)]
+#[test]
+fn cached_creation_never_masks_a_later_sharing_violation() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let f = Fixture::new();
+    let second = f.file("root/Engine/b");
+    let _held = fs::OpenOptions::new().read(true).share_mode(1).open(&second).unwrap();
+    let error = operations(&f.root.join("root"), &f.root.join("stage"),
+        &two_replacements(), "engineFiles").unwrap_err();
+    assert!(error.contains("32") && error.contains(second.to_str().unwrap()), "{error}");
+    assert!(!error.contains("UM_ELEVATION_REQUIRED:"));
+}
+
+#[cfg(windows)]
+#[test]
+fn creating_sibling_does_not_authorize_new_subdirectories_or_protected_files() {
+    let mut f = Fixture::new();
+    let root = f.root.clone();
+    let protected = f.file("protected");
+    f.dacl(&root, "D:P(D;;0x44;;;WD)(A;;FA;;;WD)");
+    f.dacl(&protected, "D:P(A;;GRGW;;;WD)");
+    let mut pass = AccessPass::default();
+    pass.check(&root.join("new"), "epicRecord", false, true).unwrap();
+    pass.check(&root.join("next"), "epicRecord", false, true).unwrap();
+    assert_eq!(pass.parents.len(), 1);
+    let err = pass.check(&root.join("missing/child"), "epicRecord", false, true).unwrap_err();
+    assert_error_path(&err, &root);
+    let err = pass.check(&protected, "epicRecord", true, true).unwrap_err();
+    assert_error_path(&err, &protected);
+    assert!(!root.join("missing").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_deletion_alone_never_authorizes_creation_and_each_pass_rechecks_rights() {
+    let mut f = Fixture::new();
+    let root = f.root.clone();
+    let file = f.file("old");
+    AccessPass::default().check(&root.join("new"), "epicRecord", false, true).unwrap();
+    f.dacl(&root, "D:P(D;;0x2;;;WD)(A;;FA;;;WD)");
+    let mut pass = AccessPass::default();
+    pass.check(&file, "epicRecord", true, false).unwrap();
+    for _ in 0..2 {
+        let err = pass.check(&root.join("new"), "epicRecord", false, true).unwrap_err();
+        assert_error_path(&err, &root);
+    }
+    assert!(!root.join("new").exists());
 }
 #[test]
 fn already_restored_record_does_not_request_a_dead_helper(){

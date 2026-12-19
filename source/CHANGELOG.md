@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.28
+
+- Show Windows hotfixes in Stable releases once Epic has released the corresponding engine branch. For example, a later 5.9.1 build on the 5.9 release branch can now be recognized from 5.9.0. Explicit Preview labels and known Preview builds still take priority.
+- Speed up permission checks during installation, updates and recovery by reusing successful folder checks within each pass. The manager still checks each file being replaced for locks, read-only attributes and delete permissions.
+
 ## 0.9.27
 
 - Keep the updated UE 5.9.0 Windows build 61742225 in Stable releases. The manager recognizes a later Windows Launcher build when the full engine version and release branch match a published final release.

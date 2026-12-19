@@ -213,6 +213,26 @@ const correctedLegacyCatalog = require('./fixtures/engine-catalog-legacy-ipc.jso
       await page.getByText('Synthetic catalogue offline',{exact:true}).waitFor();await tile(page,'5.9.0').waitFor();
       check('Stable and preview app identities for the same version coexist and cached selection survives refresh failure');await page.close();
     }
+    {
+      // Synthetic future hotfix. Rust determines the channel and sends the
+      // corrected catalogue to the UI before the online refresh completes.
+      const hotfix=entry('UE_5.9','5.9.1-70000000+++UE5+Release-5.9-Windows','stable');
+      const future=entry('UE_5.10','5.10.1-80000000+++UE5+Release-5.10-Windows','unknown');
+      const page=await open([hotfix,stable,future]);
+      await tile(page,'5.9.1').waitFor();
+      assert.equal(await group(page,'Основные релизы').getAttribute('aria-pressed'),'true');
+      await finish(page,[hotfix,stable,future]);
+      await tile(page,'5.9.1').waitFor();
+      await group(page,'Канал не подтверждён').click();
+      assert.deepEqual(await page.locator('.engine-tile-version').allTextContents(),['5.10.1']);
+      await refresh(page,[{...hotfix,channel:'preview'},stable,future]);
+      await group(page,'Превью-версии').click();
+      await tile(page,'5.9.1').waitFor();
+      await group(page,'Основные релизы').click();
+      assert.equal(await tile(page,'5.9.1').count(),0);
+      check('A released-line hotfix remains in Main after refresh unless Epic explicitly marks it Preview');
+      await page.close();
+    }
     assert.deepEqual(errors,[]);
     fs.writeFileSync(path.join(outputDirectory,'engine-channels-report.json'),JSON.stringify({passed:true,checks,realEpicOrAccountMutation:false},null,2)+'\n');
     console.log('PASS '+checks.length+' engine channel groups; evidence '+outputDirectory);

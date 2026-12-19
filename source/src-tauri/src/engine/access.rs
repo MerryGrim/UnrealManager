@@ -24,10 +24,13 @@ fn probe(path:&Path,rights:u32)->std::io::Result<()> {
 }
 #[cfg(not(windows))]
 fn probe(_path:&Path,_rights:u32)->std::io::Result<()>{Ok(())}
-fn nearest_directory(path:&Path)->Result<PathBuf,String>{
+// Callers already checked the entire path with no_links. Walking all of its
+// ancestors again at each missing component makes a fresh install quadratic
+// in the path depth.
+fn nearest_checked_directory(path:&Path)->Result<&Path,String>{
     let mut current=path;
-    loop{no_links(current)?;match fs::metadata(current){
-        Ok(meta)=>{if !meta.is_dir(){return Err(format!("Путь не является папкой: {}",current.display()));}return Ok(current.into());},
+    loop{match fs::symlink_metadata(current){
+        Ok(meta)=>{if !meta.is_dir(){return Err(format!("Путь не является папкой: {}",current.display()));}return Ok(current);},
         Err(error)if error.kind()==std::io::ErrorKind::NotFound=>current=current.parent().ok_or("Не найдена родительская папка")?,
         Err(error)=>return Err(contextual("Проверка папки",current,error)),
     }}
@@ -35,15 +38,18 @@ fn nearest_directory(path:&Path)->Result<PathBuf,String>{
 pub(super) fn create_file(path:&Path,operation:&str)->Result<(),String>{
     no_links(path)?;
     let parent=path.parent().ok_or("Не найдена родительская папка")?;
-    let existing=nearest_directory(parent)?;
+    probe_creation(parent,operation)
+}
+fn probe_creation(parent:&Path,operation:&str)->Result<(),String>{
+    let existing=nearest_checked_directory(parent)?;
     let rights=if existing==parent{ADD_FILE}else{ADD_DIRECTORY};
-    probe(&existing,rights).map_err(|e|denied(operation,&existing,e))
+    probe(existing,rights).map_err(|e|denied(operation,existing,e))
 }
 pub(super) fn create_directory(path:&Path,operation:&str)->Result<(),String>{
     no_links(path)?;
-    let existing=nearest_directory(path)?;
+    let existing=nearest_checked_directory(path)?;
     let rights=if existing==path{ADD_FILE|ADD_DIRECTORY}else{ADD_DIRECTORY};
-    probe(&existing,rights).map_err(|e|denied(operation,&existing,e))
+    probe(existing,rights).map_err(|e|denied(operation,existing,e))
 }
 pub(super) fn remove(path:&Path,operation:&str)->Result<(),String>{
     no_links(path)?;
@@ -54,6 +60,9 @@ pub(super) fn remove_entry(path:&Path,operation:&str)->Result<(),String>{
     // reject supported no-follow deletion merely because its leaf is a link.
     no_links(path.parent().ok_or("Не найдена родительская папка")?)?;
     let meta=match fs::symlink_metadata(path){Ok(meta)=>meta,Err(e)if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(contextual("Проверка файла",path,e))};
+    probe_removal(path,operation,&meta)
+}
+fn probe_removal(path:&Path,operation:&str,meta:&fs::Metadata)->Result<(),String>{
     // Read-only is an attribute, not proof that elevation will solve the issue.
     if meta.is_file()&&meta.permissions().readonly(){return Err(format!("Файл доступен только для чтения: {}. Снимите этот атрибут и повторите операцию.",path.display()));}
     match probe(path,DELETE){
@@ -75,6 +84,64 @@ pub(super) fn replace_file(path:&Path,operation:&str)->Result<(),String>{
     // Atomic replacement also needs permission to create the new sibling.
     remove(path,operation)?;create_file(path,operation)
 }
+
+// A successful creation probe applies to siblings in this pass only. Keep
+// the requested parent as the key: creating a missing subdirectory needs
+// different rights than adding a file directly to its existing ancestor.
+#[derive(Clone, Copy, PartialEq)]
+enum ParentCheck {
+    LinksOnly,
+    CanCreate,
+}
+
+#[derive(Default)]
+struct AccessPass {
+    parents: std::collections::HashMap<PathBuf, ParentCheck>,
+}
+
+impl AccessPass {
+    fn check(&mut self, path: &Path, operation: &str, deleting: bool, creating: bool) -> Result<(), String> {
+        let parent = path.parent().ok_or("Не найдена родительская папка")?;
+        let checked = match self.parents.get(parent) {
+            Some(ParentCheck::CanCreate) => true,
+            Some(ParentCheck::LinksOnly) => !creating,
+            None => false,
+        };
+        match fs::symlink_metadata(path) {
+            Ok(meta) => {
+                // Always recheck the entire chain before opening an existing file.
+                no_links(path)?;
+                if deleting {
+                    probe_removal(path, operation, &meta)?;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // A missing leaf needs no file handle. Validate the common path
+                // once, even if its first entry is a deletion with no replacement.
+                if !checked {
+                    no_links(parent)?;
+                }
+            }
+            Err(e) => return Err(contextual("Проверка файла", path, e)),
+        }
+        if checked {
+            return Ok(());
+        }
+        let result = if creating {
+            probe_creation(parent, operation)?;
+            ParentCheck::CanCreate
+        } else {
+            ParentCheck::LinksOnly
+        };
+        // Bound memory for manifests with a different directory per file.
+        if self.parents.len() >= 4096 {
+            self.parents.clear();
+        }
+        self.parents.insert(parent.to_owned(), result);
+        Ok(())
+    }
+}
+
 pub(super) fn plan(plan:&Plan,stage:&Path,mut progress:impl FnMut(u64,u64,Option<&str>))->Result<(),String>{
     // Mandatory registration is checked (or broker-approved) first by the caller.
     let root=target(&plan.info.path)?;
@@ -93,8 +160,10 @@ pub(super) fn plan(plan:&Plan,stage:&Path,mut progress:impl FnMut(u64,u64,Option
         }
     }
     let total=checks.len()as u64;let mut done=0;let mut last=std::time::Instant::now();progress(0,total,None);
+    let mut pass = AccessPass::default();
     for(name,(deleting,creating))in checks{
-        let path=root.join(relative(name)?);if deleting{remove(&path,"engineFiles")?;}if creating{create_file(&path,"engineFiles")?;}
+        let path=root.join(relative(name)?);
+        pass.check(&path,"engineFiles",deleting,creating)?;
         done+=1;if last.elapsed()>=std::time::Duration::from_millis(250)||done==total{progress(done,total,Some(name));last=std::time::Instant::now();}
     }
     Ok(())
@@ -107,15 +176,14 @@ pub(super) fn operations_reported(root:&Path,stage:&Path,ops:&[super::install::O
     replace_file(&stage.join("journal.json"),operation)?;
     create_file(&root.join(".um-engine-update.json"),operation)?;
     let total=ops.len()as u64;let mut done=0;let mut last=std::time::Instant::now();progress(0,total,None);
+    let mut pass = AccessPass::default();
+    let originals = stage.join("originals");
+    let files = stage.join("files");
     for op in ops{
-        let rel=relative(&op.name)?;let target=root.join(&rel);
-        if target.exists(){remove(&target,operation)?;}
-        if op.new_hash.is_some(){create_file(&target,operation)?;}
-        let original=stage.join("originals").join(&rel);
-        if original.exists(){remove(&original,operation)?;}
-        create_file(&original,operation)?;
-        let source=stage.join("files").join(&rel);
-        if source.exists(){remove(&source,operation)?;}
+        let rel=relative(&op.name)?;
+        pass.check(&root.join(&rel),operation,true,op.new_hash.is_some())?;
+        pass.check(&originals.join(&rel),operation,true,true)?;
+        pass.check(&files.join(&rel),operation,true,false)?;
         done+=1;if last.elapsed()>=std::time::Duration::from_millis(250)||done==total{progress(done,total,Some(&op.name));last=std::time::Instant::now();}
     }
     Ok(())

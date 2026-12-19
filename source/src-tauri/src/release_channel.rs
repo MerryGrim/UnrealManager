@@ -17,8 +17,8 @@ const MAX_RECORDS: usize = 1024;
 const MAX_AGE: u64 = 24 * 60 * 60;
 const UNKNOWN_MAX_AGE: u64 = 15 * 60;
 const EVIDENCE_VERSION: u32 = 3;
-// Epic's source release can precede a Windows Launcher repack of the same
-// version. Keep the first final build available even with an empty cache.
+// Keep the first final build available even with an empty cache. It anchors
+// both later Windows repacks and hotfixes on the 5.9 release branch.
 const FINAL_590: &str = "5.9.0-61469031";
 
 // Public app/build projection of the 38 Windows Live catalog entries observed
@@ -260,15 +260,29 @@ fn build_parts(key: &str) -> Option<(&str, u64)> {
     (number > 0 && cl.bytes().all(|c| c.is_ascii_digit())).then_some((version, number))
 }
 
-// Compare numeric changelists only within the exact same Major.Minor.Patch.
-// A Preview or a final on a different patch is never a release baseline.
+// Only call this for a validated Windows Launcher key and a published final.
+// A later changelist can be a repack or a hotfix on the same release line.
+// A higher patch never establishes the status of a lower one.
 fn later_build(key: &str, final_key: &str) -> bool {
     let (Some((version, cl)), Some((released, first))) =
         (build_parts(key), build_parts(final_key))
     else {
         return false;
     };
-    version == released && cl > first
+    if cl <= first {
+        return false;
+    }
+    let (Ok(candidate), Ok(baseline)) = (
+        semver::Version::parse(version),
+        semver::Version::parse(released),
+    ) else {
+        return false;
+    };
+    baseline.pre.is_empty()
+        && baseline.build.is_empty()
+        && candidate.major == baseline.major
+        && candidate.minor == baseline.minor
+        && candidate.patch >= baseline.patch
 }
 
 fn release_entry(release: &Value) -> Option<(String, &'static str)> {
@@ -683,7 +697,7 @@ mod tests {
             "5.9.0-61742225+++UE5+Release-5.10-Windows",
             "5.9.0-61742225+++UE5+Main-Windows",
             "5.9.0-61742225",
-            "5.9.1-61742225+++UE5+Release-5.9-Windows",
+            "5.9.1-61469031+++UE5+Release-5.9-Windows",
         ] {
             assert_eq!(classify("UE_5.9", invalid, "Live", None), "unknown", "{invalid}");
         }
@@ -699,7 +713,49 @@ mod tests {
     }
 
     #[test]
-    fn future_repack_requires_a_final_for_its_own_patch_and_preserves_known_previews() {
+    fn windows_59_hotfix_is_provisional_even_with_an_old_unknown_record() {
+        let mut asset = EpicAsset {
+            namespace: "ue".into(),
+            app_name: "UE_5.9".into(),
+            build_version: "5.9.1-61742225+++UE5+Release-5.9-Windows".into(),
+            label_name: "Live-Windows".into(),
+            ..Default::default()
+        };
+        let app = "UE_5.9";
+        for label in ["", "Live", "Live-Windows"] {
+            assert_eq!(classify(app, &asset.build_version, label, None), "stable");
+        }
+        let mut cache = Cache::default();
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("stable", true));
+        cache.insert(&asset, "unknown");
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("stable", false));
+        assert_eq!(cache.offline_channel(app, &asset.build_version), "stable");
+        let info = serde_json::json!({"title":"Unreal Engine 5.9.1 Preview"});
+        assert_eq!(classify(app, &asset.build_version, "Live", Some(&info)), "preview");
+        cache.insert(&asset, "preview");
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("preview", false));
+        for label in ["Dev", "Live-Mac", "Live-Windows-Dev"] {
+            assert_eq!(classify(app, &asset.build_version, label, None), "unknown");
+        }
+        for invalid in [
+            "5.9.1-0+++UE5+Release-5.9-Windows",
+            "5.9.1-61742225+++UE5+Release-5.8-Windows",
+            "5.9.1-61742225+++UE5+Release-5.9-Mac",
+            "5.9.1-61742225+++UE5+Release-5.9-2023.1-Windows",
+            "5.9.1-61742225+++UE5+Main-Windows",
+            "5.9.1-61742225",
+        ] {
+            assert_eq!(classify(app, invalid, "Live", None), "unknown", "{invalid}");
+        }
+        asset.build_version = "5.9.12-70000000+++UE5+Release-5.9-Windows".into();
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("stable", true));
+        cache.published.insert("5.9.12-70000000".into(), "preview".into());
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("preview", false));
+        assert_eq!(cache.offline_channel(app, &asset.build_version), "preview");
+    }
+
+    #[test]
+    fn future_repack_cannot_use_a_newer_patch_and_preserves_known_previews() {
         let mut cache = Cache::default();
         let asset = EpicAsset {
             namespace: "ue".into(),
@@ -720,6 +776,36 @@ mod tests {
         assert_eq!(initial_channel(&asset, cache.get(&asset)).0, "preview");
         assert_eq!(cache.offline_channel("UE_5.10", "5.10.0-70000000+++UE5+Release-5.10-Windows"), "preview");
         assert!(!later_build("5.10.0-9999999", "5.10.0-10000000"));
+    }
+
+    #[test]
+    fn future_hotfix_uses_a_cached_final_only_on_its_own_release_line() {
+        let asset = EpicAsset {
+            namespace: "ue".into(),
+            app_name: "UE_5.10".into(),
+            build_version: "5.10.1-80000000+++UE5+Release-5.10-Windows".into(),
+            label_name: "Live".into(),
+            ..Default::default()
+        };
+        let offline = |cache: &Cache| cache.offline_channel(&asset.app_name, &asset.build_version);
+        let mut cache = Cache::default();
+        cache.insert(&asset, "unknown");
+        cache.published.insert("5.10.0-70000000".into(), "preview".into());
+        cache.published.insert("5.11.0-75000000".into(), "stable".into());
+        assert_eq!(offline(&cache), "unknown");
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("unknown", false));
+        let feed = serde_json::json!([{
+            "draft":false, "prerelease":false, "tag_name":"5.10.0-release",
+            "body":"Unreal Engine source code for version 5.10.0 (changelist 79000000)."
+        }]);
+        cache.published.extend(published_channels(&serde_json::to_vec(&feed).unwrap()).unwrap());
+        assert_eq!(offline(&cache), "stable");
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("stable", false));
+        assert_eq!(cache.offline_channel("UE_5.10", "5.10.1-78999999+++UE5+Release-5.10-Windows"), "unknown");
+        assert_eq!(cache.offline_channel("UE_6.10", "6.10.1-80000000+++UE6+Release-6.10-Windows"), "unknown");
+        cache.published.insert("5.10.1-80000000".into(), "preview".into());
+        assert_eq!(initial_channel(&asset, cache.get(&asset)), ("preview", false));
+        assert_eq!(offline(&cache), "preview");
     }
 
     #[tokio::test]
@@ -888,7 +974,7 @@ mod tests {
             ),
             ("UE_5.6", "5.6.1-44394996+++UE5+Release-5.6", "Live"),
             ("UE_5.6", "5.6.1-44394996", "Live"),
-            ("UE_5.9", "5.9.1-70000000+++UE5+Release-5.9-Windows", "Live"),
+            ("UE_5.9", "5.9.1-70000000+++UE5+Release-5.9a-Windows", "Live"),
             (
                 "UE_5.10",
                 "5.10.1-70000000+++UE5+Release-5.10-Windows",
@@ -946,7 +1032,7 @@ mod tests {
         );
     }
     #[test]
-    fn confirmed_release_only_covers_later_windows_builds_of_the_same_version() {
+    fn confirmed_release_covers_later_windows_repacks_and_hotfixes_on_its_line() {
         for (app, build, expected) in [
             (
                 "UE_5.9",
@@ -961,6 +1047,11 @@ mod tests {
             (
                 "UE_5.9",
                 "5.9.0-61469032+++UE5+Release-5.9-Windows",
+                "stable",
+            ),
+            (
+                "UE_5.9",
+                "5.9.1-70000000+++UE5+Release-5.9-Windows",
                 "stable",
             ),
             (
