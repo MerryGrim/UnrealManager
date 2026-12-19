@@ -17,6 +17,9 @@ const MAX_RECORDS: usize = 1024;
 const MAX_AGE: u64 = 24 * 60 * 60;
 const UNKNOWN_MAX_AGE: u64 = 15 * 60;
 const EVIDENCE_VERSION: u32 = 3;
+// Epic's source release can precede a Windows Launcher repack of the same
+// version. Keep the first final build available even with an empty cache.
+const FINAL_590: &str = "5.9.0-61469031";
 
 // Public app/build projection of the 38 Windows Live catalog entries observed
 // on 2026-11-21. No account identifiers, installation paths or credentials.
@@ -141,14 +144,14 @@ pub(crate) const OBSERVED_WINDOWS_LIVE_BUILDS: [(&str, &str); 38] = [
 /// Match a published version AND changelist, never an entire numbered branch:
 /// a later 5.9 final build must not inherit an earlier preview's channel.
 fn published_build(app: &str, build: &str) -> Option<&'static str> {
-    let (version, rest) = build.split_once('-')?;
-    let changelist = rest.split('+').next()?.parse::<u64>().ok()?;
+    let key = build.split('+').next()?;
+    let (version, changelist) = build_parts(key)?;
     match (app, version, changelist) {
         // Epic publishes the Launcher changelist in each release description.
         // Keep these three offline so pre-0.9.23 catalogs can be repaired on read.
         // https://github.com/UnrealEngine/UnrealEngine/releases/tag/5.9.0-release
         ("UE_5.9", "5.9.0", 60_351_404 | 60_738_873) => Some("preview"),
-        ("UE_5.9", "5.9.0", 61_469_031) => Some("stable"),
+        ("UE_5.9", _, _) if key == FINAL_590 => Some("stable"),
         // Epic's released hotfix plus the exact public crash-report build:
         // https://forums.unrealengine.com/t/5-7-4-hotfix-released/2705041
         // https://issues.unrealengine.com/issue/UE-282900
@@ -225,23 +228,47 @@ fn identifier_channel(app: &str, build: &str, label: &str) -> Option<&'static st
 // The public repository starts with UE 5.9. The version and Release branch are
 // shared by previews and final builds. Match the Launcher changelist as well.
 fn launcher_key(asset: &EpicAsset) -> Option<&str> {
-    if asset.namespace != "ue" || !matches!(asset.label_name.as_str(), "Live" | "Live-Windows") {
+    if asset.namespace != "ue" || asset.label_name.is_empty() {
         return None;
     }
-    let (key, branch) = asset.build_version.split_once("+++")?;
-    let (number, cl) = key.split_once('-')?;
+    windows_key(&asset.app_name, &asset.build_version, &asset.label_name)
+}
+
+fn windows_key<'a>(app: &str, build: &'a str, label: &str) -> Option<&'a str> {
+    // The saved Windows catalogue omits the label.
+    if !matches!(label, "" | "Live" | "Live-Windows") {
+        return None;
+    }
+    let (key, branch) = build.split_once("+++")?;
+    let (number, _) = build_parts(key)?;
     let version = semver::Version::parse(number).ok()?;
     let line = format!("{}.{}", version.major, version.minor);
     if (version.major, version.minor) < (5, 9)
         || !version.pre.is_empty()
         || !version.build.is_empty()
-        || !cl.parse::<u64>().is_ok_and(|n| n > 0)
-        || asset.app_name != format!("UE_{line}")
+        || app != format!("UE_{line}")
         || branch != format!("UE{}+Release-{line}-Windows", version.major)
     {
         return None;
     }
     Some(key)
+}
+
+fn build_parts(key: &str) -> Option<(&str, u64)> {
+    let (version, cl) = key.split_once('-')?;
+    let number = cl.parse::<u64>().ok()?;
+    (number > 0 && cl.bytes().all(|c| c.is_ascii_digit())).then_some((version, number))
+}
+
+// Compare numeric changelists only within the exact same Major.Minor.Patch.
+// A Preview or a final on a different patch is never a release baseline.
+fn later_build(key: &str, final_key: &str) -> bool {
+    let (Some((version, cl)), Some((released, first))) =
+        (build_parts(key), build_parts(final_key))
+    else {
+        return false;
+    };
+    version == released && cl > first
 }
 
 fn release_entry(release: &Value) -> Option<(String, &'static str)> {
@@ -372,8 +399,11 @@ pub(crate) fn classify(
     if published == Some("preview") {
         return "preview";
     }
-    let fallback =
-        published.or_else(|| historical_windows_hotfix(app, build, label).then_some("stable"));
+    let fallback = published.or_else(|| {
+        (historical_windows_hotfix(app, build, label)
+            || windows_key(app, build, label).is_some_and(|key| later_build(key, FINAL_590)))
+            .then_some("stable")
+    });
     let Some(metadata) = metadata else {
         return fallback.unwrap_or("unknown");
     };
@@ -492,7 +522,31 @@ impl Cache {
         };
         read().unwrap_or_default()
     }
+    fn published_channel(&self, key: &str) -> Option<&'static str> {
+        match self.published.get(key).map(String::as_str) {
+            Some("preview") => Some("preview"),
+            Some("stable") => Some("stable"),
+            _ => self.published.iter().any(|(first, channel)| {
+                channel == "stable" && later_build(key, first)
+            }).then_some("stable"),
+        }
+    }
+
+    pub(crate) fn offline_channel(&self, app: &str, build: &str) -> &'static str {
+        let native = classify(app, build, "", None);
+        if native == "preview" {
+            return native;
+        }
+        windows_key(app, build, "")
+            .and_then(|key| self.published_channel(key))
+            .unwrap_or(native)
+    }
+
     pub(crate) fn get(&self, asset: &EpicAsset) -> Option<&str> {
+        let published = launcher_key(asset).and_then(|key| self.published_channel(key));
+        if published == Some("preview") {
+            return published;
+        }
         self.records
             .get(&fingerprint(asset))
             .filter(|r| {
@@ -506,7 +560,10 @@ impl Cache {
                     && r.checked_at <= current
                     && current - r.checked_at < age_limit
             })
-            .map(|r| r.channel.as_str())
+            .map(|r| match r.channel.as_str() {
+                "unknown" => published.unwrap_or("unknown"),
+                channel => channel,
+            })
     }
     pub(crate) fn published_preview(&self, build: &str) -> bool {
         let key = build.split('+').next().unwrap_or_default();
@@ -550,11 +607,7 @@ impl Cache {
             }
         }
         for (asset, key) in candidates {
-            let channel = match self.published.get(key).map(String::as_str) {
-                Some("stable") => "stable",
-                Some("preview") => "preview",
-                _ => "unknown",
-            };
+            let channel = self.published_channel(key).unwrap_or("unknown");
             channels.insert(fingerprint(asset), channel.to_owned());
             self.insert(asset, channel);
         }
@@ -600,6 +653,74 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_590_repack_recovers_from_unknown_without_overriding_preview() {
+        let build = "5.9.0-61742225+++UE5+Release-5.9-Windows";
+        let asset = EpicAsset {
+            namespace: "ue".into(),
+            app_name: "UE_5.9".into(),
+            build_version: build.into(),
+            label_name: "Live-Windows".into(),
+            ..Default::default()
+        };
+        for label in ["", "Live", "Live-Windows"] {
+            assert_eq!(classify("UE_5.9", build, label, None), "stable");
+        }
+        assert_eq!(initial_channel(&asset, None), ("stable", true));
+        assert_eq!(initial_channel(&asset, Some("unknown")), ("stable", false));
+        assert_eq!(initial_channel(&asset, Some("preview")), ("preview", false));
+        let info = serde_json::json!({"title":"Unreal Engine 5.9"});
+        assert_eq!(classify("UE_5.9", build, "Live", Some(&info)), "stable");
+        let preview = serde_json::json!({"customAttributes":{"isPreview":{"value":"true"}}});
+        assert_eq!(classify("UE_5.9", build, "Live", Some(&preview)), "preview");
+        for label in ["Dev", "Live-Mac", "Live-Windows-Dev"] {
+            assert_eq!(classify("UE_5.9", build, label, None), "unknown");
+        }
+        for invalid in [
+            "5.9.0-61469030+++UE5+Release-5.9-Windows",
+            "5.9.0-61742225+++UE5+Release-5.9-Mac",
+            "5.9.0-61742225+++UE5+Release-5.10-Windows",
+            "5.9.0-61742225+++UE5+Main-Windows",
+            "5.9.0-61742225",
+            "5.9.1-61742225+++UE5+Release-5.9-Windows",
+        ] {
+            assert_eq!(classify("UE_5.9", invalid, "Live", None), "unknown", "{invalid}");
+        }
+        assert_eq!(classify("UE_5.8", build, "Live", None), "unknown");
+        let mut cache = Cache::default();
+        cache.insert(&asset, "unknown");
+        cache.published.insert(FINAL_590.into(), "stable".into());
+        assert_eq!(initial_channel(&asset, cache.get(&asset)).0, "stable");
+        cache.insert(&asset, "stable");
+        cache.published.insert("5.9.0-61742225".into(), "preview".into());
+        assert_eq!(initial_channel(&asset, cache.get(&asset)).0, "preview");
+        assert_eq!(cache.offline_channel("UE_5.9", build), "preview");
+    }
+
+    #[test]
+    fn future_repack_requires_a_final_for_its_own_patch_and_preserves_known_previews() {
+        let mut cache = Cache::default();
+        let asset = EpicAsset {
+            namespace: "ue".into(),
+            app_name: "UE_5.10".into(),
+            build_version: "5.10.0-80000000+++UE5+Release-5.10-Windows".into(),
+            label_name: "Live".into(),
+            ..Default::default()
+        };
+        let offline = |cache: &Cache| cache.offline_channel(&asset.app_name, &asset.build_version);
+        cache.published.insert("5.10.0-70000000".into(), "preview".into());
+        cache.published.insert("5.10.1-75000000".into(), "stable".into());
+        assert_eq!(offline(&cache), "unknown");
+        cache.insert(&asset, "unknown");
+        cache.published.insert("5.10.0-79000000".into(), "stable".into());
+        assert_eq!(offline(&cache), "stable");
+        assert_eq!(initial_channel(&asset, cache.get(&asset)).0, "stable");
+        cache.insert(&asset, "preview");
+        assert_eq!(initial_channel(&asset, cache.get(&asset)).0, "preview");
+        assert_eq!(cache.offline_channel("UE_5.10", "5.10.0-70000000+++UE5+Release-5.10-Windows"), "preview");
+        assert!(!later_build("5.10.0-9999999", "5.10.0-10000000"));
+    }
 
     #[tokio::test]
     async fn public_releases_match_a_future_line_by_version_and_changelist() {
@@ -825,7 +946,7 @@ mod tests {
         );
     }
     #[test]
-    fn official_exact_build_evidence_does_not_classify_entire_branches() {
+    fn confirmed_release_only_covers_later_windows_builds_of_the_same_version() {
         for (app, build, expected) in [
             (
                 "UE_5.9",
@@ -840,7 +961,7 @@ mod tests {
             (
                 "UE_5.9",
                 "5.9.0-61469032+++UE5+Release-5.9-Windows",
-                "unknown",
+                "stable",
             ),
             (
                 "UE_5.9",

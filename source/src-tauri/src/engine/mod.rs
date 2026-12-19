@@ -203,10 +203,10 @@ fn newer(current: &str, latest: &str) -> bool {
 }
 fn cached_catalog(path: &Path) -> Vec<EngineRelease> {
     let mut releases=fs::read(path).ok().and_then(|raw| serde_json::from_slice::<Vec<EngineRelease>>(&raw).ok()).unwrap_or_default();
+    let channels=crate::release_channel::Cache::read(&path.with_file_name("engine-channels.json"));
     for release in &mut releases {
-        // Apply current exact-build and historical HotFix evidence offline too.
-        // In particular an old "stable"/"unknown" must not conceal Preview 2.
-        let explicit=crate::release_channel::classify(&release.app_name,&release.build,"",None);
+        // Re-evaluate old unknown results before the first online refresh.
+        let explicit=channels.offline_channel(&release.app_name,&release.build);
         if explicit=="preview" || (explicit=="stable" && release.channel!="preview") {release.channel=explicit.into();}
         else if !matches!(release.channel.as_str(),"stable"|"preview"|"unknown") {release.channel="unknown".into();}
     }
@@ -411,7 +411,6 @@ fn preview_build(build:&str)->bool{
     let app=build.split_once('-').and_then(|(version,_)|semver::Version::parse(version).ok()).map(|v|format!("UE_{}.{}",v.major,v.minor)).unwrap_or_default();
     match crate::release_channel::classify(&app,build,"",None) {
         "preview" => true,
-        "stable" => false,
         _ => crate::release_channel::Cache::read(&crate::storage::cache().join("engine-channels.json"))
             .published_preview(build),
     }
@@ -680,12 +679,15 @@ mod tests {
         let entries=vec![
             super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-60738873+++UE5+Release-5.9-Windows".into(),channel:"stable".into(),installed:vec![]},
             super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-61469031+++UE5+Release-5.9-Windows".into(),channel:"unknown".into(),installed:vec![]},
+            super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-61742225+++UE5+Release-5.9-Windows".into(),channel:"unknown".into(),installed:vec![]},
+            super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-61742226+++UE5+Release-5.9-Windows".into(),channel:"preview".into(),installed:vec![]},
+            super::EngineRelease {app_name:"UE_5.10".into(),version:"5.10".into(),build:"5.10.0-72000000+++UE5+Release-5.10-Windows".into(),channel:"unknown".into(),installed:vec![]},
             super::EngineRelease {app_name:"UE_5.9".into(),version:"5.9".into(),build:"5.9.0-70000000+++UE5+Release-5.9-Windows".into(),channel:"stable".into(),installed:vec![]},
             super::EngineRelease {app_name:"UE_5.8".into(),version:"5.8".into(),build:"5.8.4-58902052+++UE5+Release-5.8-Windows".into(),channel:"unknown".into(),installed:vec![]},
         ];
         super::save_catalog(&path,&entries).unwrap();
         let cached=super::cached_catalog(&path);
-        assert_eq!(cached.iter().map(|item|item.channel.as_str()).collect::<Vec<_>>(),vec!["preview","stable","stable","stable"]);
+        assert_eq!(cached.iter().map(|item|item.channel.as_str()).collect::<Vec<_>>(),vec!["preview","stable","stable","preview","unknown","stable","stable"]);
         std::fs::remove_file(&path).unwrap();std::fs::remove_dir(&root).unwrap();
     }
     #[test]

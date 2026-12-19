@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.27
+
+- Keep the updated UE 5.9.0 Windows build 61742225 in Stable releases. The manager recognizes a later Windows Launcher build when the full engine version and release branch match a published final release.
+- Recheck older catalogue entries before the first online refresh. Preview markers and published Preview builds still take priority. An unrelated version stays unconfirmed until the manager has evidence for it.
+
 ## 0.9.26
 
 - Fix new engine downloads on a clean Windows installation, including UE 5.9 when UE 5.8 was already discovered on disk. After Windows approval the manager prepares missing Epic registration folders before checking write access. Installing Epic Games Launcher first is unnecessary.

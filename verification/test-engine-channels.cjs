@@ -7,6 +7,7 @@ const {root, outputDirectory, esbuild, playwright, browserLaunchOptions} = requi
 const entry = (appName, build, channel) => ({appName, version:appName.replace('UE_', ''), build, ...(channel === undefined ? {} : {channel}), installed:[]});
 const actualPreviewBuild = '5.9.0-60738873+++UE5+Release-5.9-Windows';
 const actualFinalBuild = '5.9.0-61469031+++UE5+Release-5.9-Windows';
+const updatedWindowsBuild = '5.9.0-61742225+++UE5+Release-5.9-Windows';
 const stable = entry('UE_5.8', '5.8.3-58210709', 'stable');
 const preview = entry('UE_5.9', actualPreviewBuild, 'preview');
 const unknown = entry('UE_5.7', '5.7.0-12345', 'unknown');
@@ -160,6 +161,23 @@ const correctedLegacyCatalog = require('./fixtures/engine-catalog-legacy-ipc.jso
       assert.equal(await group(page,'Канал не подтверждён').getAttribute('aria-pressed'),'true');await tile(page,'5.7.0').waitFor();
       assert.equal(await tile(page,'5.9.0').count(),0);
       check('A user selection made while fresh catalogue metadata is pending is preserved');await page.close();
+    }
+    {
+      const updated = entry('UE_5.9', updatedWindowsBuild, 'stable');
+      const page = await open([{...updated,channel:'unknown'}]);
+      assert.equal(await group(page,'Канал не подтверждён').getAttribute('aria-pressed'),'true');
+      await finish(page,[updated,stable]);
+      assert.equal(await group(page,'Основные релизы').getAttribute('aria-pressed'),'true');
+      await tile(page,'5.9.0').waitFor();
+      assert.equal(await page.locator('.engine-channel-unverified').count(),0);
+      await refresh(page,[updated,stable]);
+      await tile(page,'5.9.0').waitFor();
+      for(const name of ['Канал не подтверждён','Превью-версии']){
+        await group(page,name).click();
+        assert.equal(await tile(page,'5.9.0').count(),0);
+      }
+      check('Windows 5.9.0 CL 61742225 replaces cached unknown and stays exclusively in Main after refresh');
+      await page.close();
     }
     {
       const final = entry('UE_5.9', actualFinalBuild, 'stable');
