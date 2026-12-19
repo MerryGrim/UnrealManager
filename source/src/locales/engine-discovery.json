@@ -1,5 +1,13 @@
 {
   "en": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "All files, including read-only files, will be permanently deleted without going to the Recycle Bin.",
+    "Удалено объектов": "Items deleted",
+    "Не удалено": "Not deleted",
+    "Удаление не завершено.": "Deletion incomplete.",
+    "Закройте программы, которые используют эти файлы.": "Close any programs using these files.",
+    "Проверьте права на удаление файлов и папок.": "Check that you have permission to delete files and folders.",
+    "Удалить оставшееся": "Delete remaining items",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "Could not read the deletion details. Check the engine folder.",
     "Добавить установленный": "Add installed engine",
     "Проверить файлы": "Verify files",
     "Проверка Unreal Engine": "Verify Unreal Engine",
@@ -25,6 +33,14 @@
     "Некорректная сборка движка": "Invalid engine build"
   },
   "de": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "Alle Dateien, auch schreibgeschützte, werden endgültig gelöscht und nicht in den Papierkorb verschoben.",
+    "Удалено объектов": "Gelöschte Elemente",
+    "Не удалено": "Nicht gelöscht",
+    "Удаление не завершено.": "Löschung unvollständig.",
+    "Закройте программы, которые используют эти файлы.": "Schließen Sie Programme, die diese Dateien verwenden.",
+    "Проверьте права на удаление файлов и папок.": "Prüfen Sie, ob Sie Dateien und Ordner löschen dürfen.",
+    "Удалить оставшееся": "Restliche Elemente löschen",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "Die Angaben zur Löschung konnten nicht gelesen werden. Prüfen Sie den Engine-Ordner.",
     "Добавить установленный": "Installierte Engine hinzufügen",
     "Проверить файлы": "Dateien überprüfen",
     "Проверка Unreal Engine": "Unreal Engine überprüfen",
@@ -50,6 +66,14 @@
     "Некорректная сборка движка": "Ungültiger Engine-Build"
   },
   "it": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "Tutti i file, inclusi quelli di sola lettura, verranno eliminati definitivamente senza passare dal Cestino.",
+    "Удалено объектов": "Elementi eliminati",
+    "Не удалено": "Non eliminati",
+    "Удаление не завершено.": "Eliminazione incompleta.",
+    "Закройте программы, которые используют эти файлы.": "Chiudi i programmi che usano questi file.",
+    "Проверьте права на удаление файлов и папок.": "Verifica di avere i permessi per eliminare file e cartelle.",
+    "Удалить оставшееся": "Elimina elementi rimasti",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "Impossibile leggere i dettagli dell’eliminazione. Controlla la cartella del motore.",
     "Добавить установленный": "Aggiungi motore installato",
     "Проверить файлы": "Verifica file",
     "Проверка Unreal Engine": "Verifica Unreal Engine",
@@ -75,6 +99,14 @@
     "Некорректная сборка движка": "Build del motore non valida"
   },
   "es": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "Todos los archivos, incluidos los de solo lectura, se eliminarán definitivamente sin pasar por la Papelera de reciclaje.",
+    "Удалено объектов": "Elementos eliminados",
+    "Не удалено": "Sin eliminar",
+    "Удаление не завершено.": "Eliminación incompleta.",
+    "Закройте программы, которые используют эти файлы.": "Cierra los programas que estén usando estos archivos.",
+    "Проверьте права на удаление файлов и папок.": "Comprueba que tienes permiso para eliminar archivos y carpetas.",
+    "Удалить оставшееся": "Eliminar lo que queda",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "No se pudieron leer los detalles de la eliminación. Comprueba la carpeta del motor.",
     "Добавить установленный": "Añadir motor instalado",
     "Проверить файлы": "Verificar archivos",
     "Проверка Unreal Engine": "Verificar Unreal Engine",
@@ -100,6 +132,14 @@
     "Некорректная сборка движка": "Compilación del motor no válida"
   },
   "fr": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "Tous les fichiers, y compris ceux en lecture seule, seront définitivement supprimés sans passer par la Corbeille.",
+    "Удалено объектов": "Éléments supprimés",
+    "Не удалено": "Non supprimés",
+    "Удаление не завершено.": "Suppression incomplète.",
+    "Закройте программы, которые используют эти файлы.": "Fermez les programmes qui utilisent ces fichiers.",
+    "Проверьте права на удаление файлов и папок.": "Vérifiez que vous avez le droit de supprimer des fichiers et des dossiers.",
+    "Удалить оставшееся": "Supprimer les éléments restants",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "Impossible de lire les détails de la suppression. Vérifiez le dossier du moteur.",
     "Добавить установленный": "Ajouter un moteur installé",
     "Проверить файлы": "Vérifier les fichiers",
     "Проверка Unreal Engine": "Vérifier Unreal Engine",
@@ -125,6 +165,14 @@
     "Некорректная сборка движка": "Version du moteur invalide"
   },
   "zh": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "所有文件（包括只读文件）都将被永久删除，不会移入回收站。",
+    "Удалено объектов": "已删除的项目",
+    "Не удалено": "未删除的项目",
+    "Удаление не завершено.": "删除未完成。",
+    "Закройте программы, которые используют эти файлы.": "请关闭正在使用这些文件的程序。",
+    "Проверьте права на удаление файлов и папок.": "请确认您有权删除文件和文件夹。",
+    "Удалить оставшееся": "删除剩余项目",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "无法读取删除详情。请检查引擎文件夹。",
     "Добавить установленный": "添加已安装的引擎",
     "Проверить файлы": "验证文件",
     "Проверка Unreal Engine": "验证 Unreal Engine",
@@ -150,6 +198,14 @@
     "Некорректная сборка движка": "引擎构建无效"
   },
   "ja": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "読み取り専用ファイルも含め、すべてのファイルがごみ箱に移動せずに完全に削除されます。",
+    "Удалено объектов": "削除済みの項目",
+    "Не удалено": "未削除の項目",
+    "Удаление не завершено.": "削除が完了していません。",
+    "Закройте программы, которые используют эти файлы.": "これらのファイルを使用しているプログラムを閉じてください。",
+    "Проверьте права на удаление файлов и папок.": "ファイルやフォルダーを削除する権限があるか確認してください。",
+    "Удалить оставшееся": "残りの項目を削除",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "削除の詳細を読み取れませんでした。エンジンのフォルダーを確認してください。",
     "Добавить установленный": "インストール済みエンジンを追加",
     "Проверить файлы": "ファイルを検証",
     "Проверка Unreal Engine": "Unreal Engine の検証",
@@ -175,6 +231,14 @@
     "Некорректная сборка движка": "エンジンのビルドが無効です"
   },
   "ko": {
+    "Все файлы, включая доступные только для чтения, будут удалены навсегда без корзины.": "읽기 전용 파일을 포함한 모든 파일이 휴지통을 거치지 않고 영구적으로 삭제됩니다.",
+    "Удалено объектов": "삭제된 항목",
+    "Не удалено": "삭제되지 않은 항목",
+    "Удаление не завершено.": "삭제가 완료되지 않았습니다.",
+    "Закройте программы, которые используют эти файлы.": "이 파일을 사용 중인 프로그램을 닫으세요.",
+    "Проверьте права на удаление файлов и папок.": "파일과 폴더를 삭제할 권한이 있는지 확인하세요.",
+    "Удалить оставшееся": "남은 항목 삭제",
+    "Не удалось прочитать сведения об удалении. Проверьте папку движка.": "삭제 세부 정보를 읽을 수 없습니다. 엔진 폴더를 확인하세요.",
     "Добавить установленный": "설치된 엔진 추가",
     "Проверить файлы": "파일 검증",
     "Проверка Unreal Engine": "Unreal Engine 검증",

@@ -19,7 +19,9 @@ python -m http.server 4173 --bind 127.0.0.1 --directory docs
 
 Open `http://127.0.0.1:4173/`. Browser QA is covered by `verification/test-site.cjs` at repository root. Its requirements are development tools only.
 
-The page links to the Windows x64 installer and portable ZIP for `v0.9.28`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
+The page links to the Windows x64 installer and portable ZIP for `v0.9.29`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
+
+Version 0.9.29 starts permanent engine removal as soon as you confirm, without counting files first. Removal includes read-only files, plugins and any projects inside the selected folder. If Windows blocks a file, the manager shows its path so you can close the program using it and retry. The manager removes matching registration records only after the folder is gone.
 
 Version 0.9.28 recognizes later Windows hotfixes on confirmed stable UE branches, including 5.9. Explicit Preview markers and known Preview builds still take priority. During each installation check, the manager reuses successful folder permission checks for files in the same folder. It still checks locks and removal rights for each file it needs to replace.
 

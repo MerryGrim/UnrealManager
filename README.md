@@ -4,8 +4,8 @@ An independent, lightweight Unreal Engine manager for **Windows x64**.
 Manage engines, projects, Fab assets, Vault content and plugins in one desktop
 application, without a game storefront.
 
-**Version 0.9.28.** Update from 0.9.13 through 0.9.27 under **Settings → App updates**.
-See the [0.9.28 change notes](source/CHANGELOG.md).
+**Version 0.9.29.** Update from 0.9.13 through 0.9.28 under **Settings → App updates**.
+See the [0.9.29 change notes](source/CHANGELOG.md).
 
 **Upgrading from 0.9.12 or older:** install 0.9.13 manually once with Setup or
 the portable ZIP, preserving your existing profile. This release establishes a
@@ -73,6 +73,10 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
 - Install, verify, modify or remove engines with component selection. While an
   engine downloads, you can queue another installation or update and follow each
   job in Downloads.
+- Confirming permanent removal starts deleting the engine folder immediately,
+  including read-only files, plugins and any projects inside. If Windows blocks
+  a file, close the program using it and retry the remaining items. The manager
+  keeps the installation registered until the folder is gone.
 - Reuse an existing folder for the exact available build: verify selected files
   by SHA-1 and download missing components, even without old Epic/UM metadata.
   Unknown files remain in place and conflicting content blocks replacement.
@@ -175,11 +179,11 @@ The selected mode does not tell you which GPU is active. See the
 [runtime measurement procedure](verification/README.md) to check GPU activity
 on your computer.
 
-## Download 0.9.28
+## Download 0.9.29
 
-[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.28/UnrealManager-0.9.28-Windows-x64-Setup.exe) ·
-[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.28/UnrealManager-0.9.28-Windows-x64-Portable.zip) ·
-[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.28)
+[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.29/UnrealManager-0.9.29-Windows-x64-Setup.exe) ·
+[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.29/UnrealManager-0.9.29-Windows-x64-Portable.zip) ·
+[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.29)
 
 The installer installs for the current user. For portable use, extract the ZIP to
 a writable directory and keep `portable.marker` beside `unreal-manager.exe`.

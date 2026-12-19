@@ -1115,7 +1115,9 @@ fn removal_metadata(path:&Path)->Result<(RemovalKind,u64),String>{
     Ok(if directory{(RemovalKind::Directory,0)}else{(RemovalKind::File,meta.len())})
 }
 pub(super) fn removal_progress(phase:&str,done:u64,total:u64,bytes:u64,total_bytes:u64)->Progress{
-    let mut p=validation_progress(phase,done,total,bytes,total_bytes,false);p.can_pause=false;p
+    let mut p=validation_progress(phase,done,total,bytes,total_bytes,false);
+    if total == 0 { p.percent = 0; }
+    p.can_pause=false;p
 }
 pub(super) fn remove_trees_counted(roots:&[PathBuf],inventory_phase:&str,removal_phase:&str,suspend:Option<&AtomicBool>,mut progress:impl FnMut(&str,u64,u64,u64,u64))->Result<(),String>{
     let mut entries=Vec::new();let mut pending=Vec::new();let mut total_bytes=0u64;let mut last=Instant::now();

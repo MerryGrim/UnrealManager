@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.29
+
+- Start permanent engine removal immediately after confirmation and safety checks. The dialog counts deleted items as it goes. Read-only files inside the engine folder can be deleted without changing the attributes of other hard links.
+- Show blocked paths and offer to retry the remaining items. Keep engine identification files until the other files have been removed and only clean up matching Epic and Unreal Manager records once the folder is gone.
+
 ## 0.9.28
 
 - Show Windows hotfixes in Stable releases once Epic has released the corresponding engine branch. For example, a later 5.9.1 build on the 5.9 release branch can now be recognized from 5.9.0. Explicit Preview labels and known Preview builds still take priority.
