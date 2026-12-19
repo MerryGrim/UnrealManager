@@ -66,7 +66,7 @@ await headerPage.evaluate(()=>window.failInstall('UM_ELEVATION_REQUIRED:'+JSON.s
 await longDialog.locator('.engine-permission-error').waitFor();const permissionLayout=[];
 for(const locale of ['ru','de','ja'])for(const colorScheme of ['dark','light'])for(const [width,height]of [[600,340],[900,600]]){
  await headerPage.setViewportSize({width,height});await headerPage.emulateMedia({colorScheme});await headerPage.evaluate(locale=>window.setFixtureLocale(locale),locale);
- const error=longDialog.getByRole('alert'),viewport={x:0,y:0,width,height};assert(!/UM_ELEVATION_REQUIRED|"operation"/.test(await error.innerText()));assert((await error.innerText()).includes('X:/Fixture/Protected/'));
+ const error=longDialog.getByRole('alert'),viewport={x:0,y:0,width,height};assert(!/UM_ELEVATION_REQUIRED|"operation"/.test(await error.innerText()));assert((await error.innerText()).includes('X:\\Fixture\\Protected\\'));
  assert((await error.innerText()).includes('Access denied (os error 5)'),'Native cause remains plaintext inside the bounded error panel');
  assert.equal(await longDialog.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true,'Protected paths cannot widen the wizard');
  for(const control of [longDialog.locator('.modal-head>button'),...await longDialog.locator('.wizard-footer button').all()]){const box=await control.boundingBox();assert(rectInside(box,viewport),'Permission error keeps close and retry/back actions visible '+locale+' '+width+' '+JSON.stringify(box));assert(await controlTopHit(control));}

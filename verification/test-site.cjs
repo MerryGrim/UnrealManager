@@ -149,7 +149,7 @@ async function validateLocale(page,locale) {
   assert.equal(await page.locator('html').getAttribute('lang'),expected.html,`${locale}: html lang`);
   assert.equal(await page.locator('.brand .version').textContent(),releaseVersion);
   const announcement = await page.locator('[data-i18n="previewNote"]').textContent();
-  assert(announcement.includes(releaseVersion) && announcement.includes('.uproject'));
+  assert(announcement.includes(releaseVersion) && announcement.includes('UE') && announcement.includes('Windows'));
   assert.match(await page.locator('[data-i18n="enginesCaptionDetail"]').textContent(),/UE 5\.9/);
   const copy = await page.evaluate(locale=>globalThis.UM_TRANSLATIONS[locale],locale);
   assert(copy.downloadNote.includes(releaseVersion));

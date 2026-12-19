@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.9.26
+
+- Fix new engine downloads on a clean Windows installation, including UE 5.9 when UE 5.8 was already discovered on disk. After Windows approval the manager prepares missing Epic registration folders before checking write access. Installing Epic Games Launcher first is unnecessary.
+- Show the affected folder and guidance if Windows blocks folder creation. Keep the engine registration pending until the downloaded manifest has been verified.
+
 ## 0.9.25
 
 - Add an independent Windows 11 context menu checkbox under Settings → Projects. Setup and Portable both include the Explorer extension. Turning the option off hides the commands for the current user and retains the component for reuse.

@@ -9,7 +9,19 @@ const LIMIT: usize = 2 * 1024 * 1024;
 const IPC_LIMIT: usize = 16 * 1024;
 const CANCELLED: &str = "Запрос администратора отменён. Программа остаётся открытой.";
 const HELPER_ERROR: &str = "Не удалось подтвердить разрешение на обновление записи Epic. Повторите операцию.";
-fn user_error(path:&Path,details:String)->String{format!("UM_ELEVATION_REQUIRED:{}",serde_json::json!({"operation":"epicRecord","path":path,"message":HELPER_ERROR,"details":details.chars().take(8192).collect::<String>()}))}
+const ITEM_DIRECTORY: &str = "Epic/EpicGamesLauncher/Data/Manifests";
+const LAUNCHER_DIRECTORY: &str = "Epic/UnrealEngineLauncher";
+fn user_error(path:&Path,details:String)->String{
+    if details.starts_with("UM_ELEVATION_REQUIRED:") { return details; }
+    format!("UM_ELEVATION_REQUIRED:{}",serde_json::json!({"operation":"epicRecord","path":path,"message":HELPER_ERROR,"details":details.chars().take(8192).collect::<String>()}))
+}
+fn directory_error(path: &Path, reason: impl std::fmt::Display) -> String {
+    format!("UM_ELEVATION_REQUIRED:{}", serde_json::json!({
+        "operation": "epicDirectory", "path": path,
+        "message": "Не удалось подготовить папку регистрации Epic Games.",
+        "details": reason.to_string().chars().take(2048).collect::<String>()
+    }))
+}
 fn error(e: impl std::fmt::Display) -> String { format!("Epic registration: {e}") }
 fn walk_ancestors(path:&Path,mut inspect:impl FnMut(&Path)->Result<bool,String>)->Result<(),String>{
     for part in path.ancestors().collect::<Vec<_>>().into_iter().rev(){if !inspect(part)?{break;}}
@@ -223,6 +235,53 @@ fn initial(job: &Job) -> Result<(),String> {
     if job.after.is_null() && observed!=job.before { return Err(error("deletion record no longer exists")); }
     Ok(())
 }
+
+// Only the elevated broker reaches this point, after validating the request,
+// parent process and mailbox. Never create a path supplied by the caller.
+fn prepare_registration_directory(job: &Job, program_data: &Path) -> Result<(), String> {
+    if !job.before.is_null() || job.after.is_null() { return Ok(()); }
+    let branch = if job.launcher.is_some() { LAUNCHER_DIRECTORY } else { ITEM_DIRECTORY };
+    let parent = program_data.join(branch);
+    let allowed = if job.launcher.is_some() { parent.join("LauncherInstalled.dat") } else { parent };
+    validate(job, &allowed)?;
+    let mut path = program_data.to_owned();
+    require_directory(&path)?;
+    for part in branch.split('/') {
+        path.push(part);
+        absolute(&path).map_err(|e| directory_error(&path, e))?;
+        match fs::symlink_metadata(&path) {
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                match fs::create_dir(&path) {
+                    Ok(()) => (),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                    Err(e) => return Err(directory_error(&path, e)),
+                }
+            }
+            Err(e) => return Err(directory_error(&path, e)),
+        }
+        // Another installer may have created this component. Check it again
+        // before descending, including the no-junction rule on Windows.
+        require_directory(&path)?;
+    }
+    Ok(())
+}
+
+fn require_directory(path: &Path) -> Result<(), String> {
+    absolute(path).map_err(|e| directory_error(path, e))?;
+    let meta = fs::symlink_metadata(path).map_err(|e| directory_error(path, e))?;
+    if !meta.is_dir() { return Err(directory_error(path, "Expected a directory")); }
+    Ok(())
+}
+
+fn initial_probe(job: &Job, program_data: &Path) -> Result<(), String> {
+    initial(job)?;
+    prepare_registration_directory(job, program_data)?;
+    absolute(&job.target)?;
+    expected(job)?;
+    platform::probe(&job.target)
+}
+
 fn parent_matches(job:&Job, actual:(u64,PathBuf), own_exe:&Path)->Result<(),String>{
     if actual.0!=job.parent_created || !same(&actual.1,&job.parent_exe) || !same(&actual.1,own_exe) {return Err(error("stale or foreign parent"));}
     Ok(())
@@ -408,7 +467,7 @@ pub(crate) fn run(path: PathBuf) -> Result<(),String> {
     let mut ready=Mailbox::open(&directory.join("ready.json"))?;
     let mut command=Mailbox::open(&directory.join("command.json"))?;
     let mut response=Mailbox::open(&directory.join("response.json"))?;
-    let initial=(|| {initial(&job)?; platform::probe(&job.target)?; Ok::<_,String>(())})();
+    let initial=platform::program_data().and_then(|base| initial_probe(&job, &base));
     let accepted=initial.is_ok();
     ready.write(&Reply{schema:1,nonce:job.nonce.clone(),seq:0,helper_pid:std::process::id(),ok:accepted,error:initial.err()})?;
     if !accepted {return Ok(());}
@@ -507,6 +566,99 @@ mod tests {
         }
     }
     impl Drop for Fixture{fn drop(&mut self){if links(&self.root).is_ok(){let _=fs::remove_dir_all(&self.root);}}}
+
+    fn fresh_ue59(f: &Fixture) -> Job {
+        let mut job = f.job();
+        job.target = f.root.join(ITEM_DIRECTORY).join(job.target.file_name().unwrap());
+        let digest = format!("{:x}", Sha1::digest(b"isolated manifest"));
+        job.after = fixture_record(&f.root.join("UE_5.9"), &job.target, &digest);
+        job.after["AppName"] = "UE_5.9".into();
+        job.after["AppVersionString"] = "5.9.0-61469031+++UE5+Release-5.9-Windows".into();
+        job
+    }
+
+    #[test]
+    fn fresh_ue59_with_discovered_ue58_prepares_only_missing_epic_directories() {
+        for existing in ["", "Epic", "Epic/EpicGamesLauncher/Data", ITEM_DIRECTORY] {
+            let f = Fixture::new();
+            fs::create_dir_all(f.root.join(existing)).unwrap();
+            let old = f.root.join("UE_5.8");
+            let editor = old.join("Engine/Binaries/Win64/UnrealEditor.exe");
+            fs::create_dir_all(editor.parent().unwrap()).unwrap();
+            write_new(&editor, b"existing editor").unwrap();
+            fs::create_dir_all(old.join("Engine/Build")).unwrap();
+            write_new(&old.join("Engine/Build/Build.version"),
+                br#"{"MajorVersion":5,"MinorVersion":8,"PatchVersion":4,"Changelist":58902052}"#).unwrap();
+            assert_eq!(crate::engine_discovery::installed_version(&old), Some((5, 8, 4)));
+            let job = fresh_ue59(&f);
+            for _ in 0..2 {
+                initial_probe(&job, &f.root).unwrap();
+                assert_eq!(fs::read_dir(f.root.join(ITEM_DIRECTORY)).unwrap().count(), 0);
+                assert!(!f.root.join(LAUNCHER_DIRECTORY).exists());
+                assert!(!f.root.join("UE_5.9").exists());
+            }
+            assert!(replace(&job, false).is_err());
+            assert!(!job.target.exists());
+            let manifest = Path::new(job.after["CompleteManifestPath"].as_str().unwrap());
+            fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+            write_new(manifest, b"isolated manifest").unwrap();
+            replace(&job, false).unwrap();
+            assert_eq!(current(&job.target).unwrap(), job.after);
+            replace(&job, true).unwrap();
+            assert!(!job.target.exists());
+            assert_eq!(fs::read(editor).unwrap(), b"existing editor");
+            assert_eq!(crate::engine_discovery::installed_version(&old), Some((5, 8, 4)));
+        }
+    }
+
+    #[test]
+    fn missing_launcher_list_prepares_only_its_own_directory_after_proof() {
+        let f = Fixture::new();
+        let mut job = f.launcher();
+        job.target = f.root.join(LAUNCHER_DIRECTORY).join("LauncherInstalled.dat");
+        job.before = Value::Null;
+        job.after = launcher_after(&job.before, job.launcher.as_ref().unwrap()).unwrap();
+        let receipt = f.root.join("engine/.egstore/um-install.json");
+        let original = fs::read(&receipt).unwrap();
+        fs::remove_file(&receipt).unwrap();
+        assert!(initial_probe(&job, &f.root).is_err());
+        assert!(!f.root.join("Epic").exists());
+        write_new(&receipt, &original).unwrap();
+        initial_probe(&job, &f.root).unwrap();
+        assert!(job.target.parent().unwrap().is_dir());
+        assert!(!job.target.exists());
+        assert!(!f.root.join(ITEM_DIRECTORY).exists());
+    }
+
+    #[test]
+    fn invalid_or_stale_jobs_cannot_create_epic_directories() {
+        let f = Fixture::new();
+        let mut job = fresh_ue59(&f);
+        job.target = f.root.join("outside").join(job.target.file_name().unwrap());
+        assert!(initial_probe(&job, &f.root).is_err());
+        assert!(!f.root.join("outside").exists());
+        let mut job = fresh_ue59(&f);
+        job.after["LaunchCommand"] = "--unexpected".into();
+        assert!(initial_probe(&job, &f.root).is_err());
+        let mut job = fresh_ue59(&f);
+        job.before = job.after.take();
+        assert!(initial_probe(&job, &f.root).is_err());
+        assert!(!f.root.join("Epic").exists());
+    }
+
+    #[test]
+    fn epic_directory_collision_preserves_file_and_reports_blocked_path() {
+        let f = Fixture::new();
+        let job = fresh_ue59(&f);
+        let path = f.root.join("Epic");
+        write_new(&path, b"unrelated").unwrap();
+        let err = prepare_registration_directory(&job, &f.root).unwrap_err();
+        let envelope = user_error(&job.target, err);
+        let info: Value = serde_json::from_str(envelope.strip_prefix("UM_ELEVATION_REQUIRED:").unwrap()).unwrap();
+        assert_eq!(info["operation"], "epicDirectory");
+        assert_eq!(info["path"], path.to_str().unwrap());
+        assert_eq!(fs::read(path).unwrap(), b"unrelated");
+    }
     #[test]fn fixed_scope_and_new_record_schema(){let f=Fixture::new();let mut j=f.job();assert!(validate(&j,&f.root).is_ok());j.target=f.root.join("outside").join(j.target.file_name().unwrap());assert!(validate(&j,&f.root).is_err());j=f.job();j.after["LaunchCommand"]="--arbitrary".into();assert!(validate(&j,&f.root).is_err());j=f.job();j.after["extra"]="value".into();assert!(validate(&j,&f.root).is_err());assert!(!item_name(Path::new("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé.item")));}
     #[test]fn updates_preserve_all_other_official_fields(){let f=Fixture::new();let mut j=f.job();j.before=j.after.clone();j.before["OfficialFutureField"]=serde_json::json!({"preserve":true});j.after=j.before.clone();j.after["AppVersionString"]="QA1".into();assert!(validate(&j,&f.root).is_ok());j.after["LaunchExecutable"]="else.exe".into();assert!(validate(&j,&f.root).is_err());}
     #[test]fn scope_nonce_parent_and_sequence_are_bound(){let f=Fixture::new();let j=f.job();assert!(parent_matches(&j,(j.parent_created,j.parent_exe.clone()),&j.parent_exe).is_ok());assert!(parent_matches(&j,(2,j.parent_exe.clone()),&j.parent_exe).is_err());let mut m=Message{schema:1,nonce:j.nonce.clone(),seq:1,action:"apply".into()};assert!(next_message(&m,&j,0).unwrap());assert!(!next_message(&m,&j,1).unwrap());m.nonce=uuid::Uuid::new_v4().to_string();assert!(next_message(&m,&j,0).is_err());m.nonce=j.nonce.clone();m.seq=3;assert!(next_message(&m,&j,0).is_err());m.seq=1;m.action="arbitrary".into();assert!(next_message(&m,&j,0).is_err());}
@@ -580,9 +732,9 @@ mod platform {
         pub fn terminate(&self)->Result<(),String>{if unsafe{TerminateProcess(self.raw(),1)}==0{return Err(fail())}self.wait(Duration::from_secs(5))}
     }
     pub(super) fn elevated()->Result<bool,String>{unsafe{let mut h=std::ptr::null_mut();if OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&mut h)==0{return Err(fail())}let token=OwnedHandle::from_raw_handle(h);let mut v:TOKEN_ELEVATION=zeroed();let mut n=0;if GetTokenInformation(token.as_raw_handle(),TokenElevation,(&mut v as *mut TOKEN_ELEVATION).cast(),size_of::<TOKEN_ELEVATION>() as u32,&mut n)==0{return Err(fail())}Ok(v.TokenIsElevated!=0)}}
-    fn program_data()->Result<PathBuf,String>{unsafe{let mut p=std::ptr::null_mut();if SHGetKnownFolderPath(&FOLDERID_ProgramData,0,std::ptr::null_mut(),&mut p)<0{return Err(fail())}let mut n=0;while *p.add(n)!=0{n+=1;}let root=PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(p,n)));CoTaskMemFree(p.cast());absolute(&root)?;Ok(root)}}
-    pub(super) fn epic_directory()->Result<PathBuf,String>{let path=program_data()?.join("Epic/EpicGamesLauncher/Data/Manifests");absolute(&path)?;Ok(path)}
-    pub(super) fn launcher_path()->Result<PathBuf,String>{let path=program_data()?.join("Epic/UnrealEngineLauncher/LauncherInstalled.dat");absolute(&path)?;Ok(path)}
+    pub(super) fn program_data()->Result<PathBuf,String>{unsafe{let mut p=std::ptr::null_mut();if SHGetKnownFolderPath(&FOLDERID_ProgramData,0,std::ptr::null_mut(),&mut p)<0{return Err(fail())}let mut n=0;while *p.add(n)!=0{n+=1;}let root=PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(p,n)));CoTaskMemFree(p.cast());absolute(&root)?;Ok(root)}}
+    pub(super) fn epic_directory()->Result<PathBuf,String>{let path=program_data()?.join(ITEM_DIRECTORY);absolute(&path)?;Ok(path)}
+    pub(super) fn launcher_path()->Result<PathBuf,String>{let path=program_data()?.join(LAUNCHER_DIRECTORY).join("LauncherInstalled.dat");absolute(&path)?;Ok(path)}
     unsafe fn sid_string(sid:PSID)->Result<String,String>{let mut p=std::ptr::null_mut();if ConvertSidToStringSidW(sid,&mut p)==0{return Err(fail())}let mut n=0;while *p.add(n)!=0{n+=1;}let value=String::from_utf16_lossy(std::slice::from_raw_parts(p,n));LocalFree(p.cast());Ok(value)}
     pub(super) fn secure_directory(path:&Path,sid:&str)->Result<(),String>{unsafe{let s=wide(std::ffi::OsStr::new(&format!("D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)")));let mut sd=std::ptr::null_mut();if ConvertStringSecurityDescriptorToSecurityDescriptorW(s.as_ptr(),1,&mut sd,std::ptr::null_mut())==0{return Err(fail())}let ok=SetFileSecurityW(wide(path.as_os_str()).as_ptr(),DACL_SECURITY_INFORMATION|PROTECTED_DACL_SECURITY_INFORMATION,sd);LocalFree(sd);if ok==0{Err(fail())}else{Ok(())}}}
     pub(super) fn verify_directory(path:&Path,sid:&str)->Result<(),String>{unsafe{let mut owner=std::ptr::null_mut();let mut dacl=std::ptr::null_mut();let mut sd=std::ptr::null_mut();let code=GetNamedSecurityInfoW(wide(path.as_os_str()).as_ptr(),SE_FILE_OBJECT,OWNER_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,&mut owner,std::ptr::null_mut(),&mut dacl,std::ptr::null_mut(),&mut sd);if code!=0{return Err(error(format!("private directory security {code}")))}let result=(||{if sid_string(owner)?!=sid || dacl.is_null() || (*dacl).AceCount!=3{return Err(error("untrusted private directory"))}let mut seen=std::collections::BTreeSet::new();for i in 0..3{let mut a=std::ptr::null_mut();if GetAce(dacl,i,&mut a)==0{return Err(fail())}let ace=&*(a.cast::<ACCESS_ALLOWED_ACE>());if ace.Header.AceType!=0 || ace.Mask!=FILE_ALL_ACCESS{return Err(error("unexpected private directory ACE"))}let s=sid_string((&ace.SidStart as *const u32).cast_mut().cast())?;if ![sid,"S-1-5-32-544","S-1-5-18"].contains(&s.as_str()) || !seen.insert(s){return Err(error("unexpected private directory principal"))}}Ok(())})();LocalFree(sd);result}}
@@ -607,8 +759,8 @@ mod platform {
         if ShellExecuteExW(&mut info)==0{return Err(if GetLastError()==ERROR_CANCELLED{CANCELLED.into()}else{fail()})}if info.hProcess.is_null(){return Err(error("missing broker process handle"))}let id=GetProcessId(info.hProcess);Ok(Process{handle:OwnedHandle::from_raw_handle(info.hProcess),id})
     }}
     pub(super) fn probe(target:&Path)->Result<(),String>{
-        let parent=target.parent().ok_or_else(||error("target parent"))?;absolute(parent)?;
-        if !parent.is_dir(){return Err(error("Epic manifests directory is unavailable"));}
+        let parent=target.parent().ok_or_else(||error("target parent"))?;
+        require_directory(parent)?;
         if target.exists(){
             let f=input(target)?;if f.metadata().map_err(error)?.permissions().readonly(){return Err(error("Epic record is read-only"));}drop(f);
             // The old target needs DELETE and data/synchronization rights;
@@ -633,6 +785,7 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use super::*;
+    pub(super) fn program_data()->Result<PathBuf,String>{Err(error("Windows required"))}
     pub struct Process{pub id:u32}
     pub fn local_drive(_:&Path)->Result<(),String>{Ok(())}
     impl Process{pub fn open(_:u32)->Result<Self,String>{Err(error("Windows required"))}pub fn identity(&self)->Result<(u64,PathBuf),String>{Err(error("Windows required"))}pub fn sid(&self)->Result<String,String>{Err(error("Windows required"))}pub fn alive(&self)->Result<bool,String>{Ok(false)}pub fn wait(&self,_:Duration)->Result<(),String>{Ok(())}pub fn terminate(&self)->Result<(),String>{Ok(())}}

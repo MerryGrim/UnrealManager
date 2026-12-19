@@ -1,7 +1,7 @@
 import {tr} from './i18n';
 
 const prefix='UM_ELEVATION_REQUIRED:';
-const operationLabels={epicRecord:'Запись Epic Games',engineFiles:'Файлы движка',staging:'Временные файлы установки',recovery:'Восстановление установки',deleteEngine:'Удаление движка'} as const;
+const operationLabels={epicRecord:'Запись Epic Games',epicDirectory:'Папка регистрации Epic Games',engineFiles:'Файлы движка',staging:'Временные файлы установки',recovery:'Восстановление установки',deleteEngine:'Удаление движка'} as const;
 type PermissionIssue={operation:keyof typeof operationLabels;path:string;message:string;details?:string};
 
 // Malformed native envelopes must not expose internal JSON in the interface.
@@ -24,11 +24,18 @@ export function EnginePermissionError({error}:{error:string}) {
     const label=operation&&Object.prototype.hasOwnProperty.call(operationLabels,operation)?operationLabels[operation as keyof typeof operationLabels]:operation;
     const plain=operation?error.replace(`(${operation})`,`(${tr(label!)})`):error;
     if(!issue)return <p className="error-text" role="alert">{tr(error.includes(prefix)?'Не удалось прочитать сведения об ошибке доступа. Повторите проверку.':plain)}</p>;
+    const epic=issue.operation==='epicRecord'||issue.operation==='epicDirectory';
+    const displayPath=epic&&/^(?:[a-z]:[\\/]|[\\/]{2})/i.test(issue.path)?issue.path.replaceAll('/','\\'):issue.path;
+    const guidance=issue.operation==='epicDirectory'
+        ? 'Убедитесь, что по этому пути нет одноимённого файла и у вас есть права на создание папок и запись файлов. Затем повторите операцию.'
+        : issue.operation==='epicRecord'
+            ? 'Проверьте права доступа к указанной записи Epic и повторите операцию.'
+            : 'Выберите папку движка, доступную для записи, или исправьте права доступа к указанному файлу.';
     return <div className="error-text engine-permission-error" role="alert">
         <p>{tr(issue.message)}</p>
         <p><strong>{tr(operationLabels[issue.operation])}</strong></p>
-        <p className="engine-permission-path">{issue.path}</p>
+        <p className="engine-permission-path">{displayPath}</p>
         {issue.details&&<p>{tr('Подробности ошибки')}: <span className="engine-permission-path">{issue.details}</span></p>}
-        <p>{tr(issue.operation==='epicRecord'?'Проверьте права доступа к указанной записи Epic и повторите операцию.':'Выберите папку движка, доступную для записи, или исправьте права доступа к указанному файлу.')}</p>
+        <p>{tr(guidance)}</p>
     </div>;
 }

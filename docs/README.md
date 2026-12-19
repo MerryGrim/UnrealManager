@@ -19,7 +19,9 @@ python -m http.server 4173 --bind 127.0.0.1 --directory docs
 
 Open `http://127.0.0.1:4173/`. Browser QA is covered by `verification/test-site.cjs` at repository root. Its requirements are development tools only.
 
-The page links to the Windows x64 installer and portable ZIP for `v0.9.25`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
+The page links to the Windows x64 installer and portable ZIP for `v0.9.26`, alongside release notes and SHA-256 checksums. Source and build instructions remain available as secondary actions. Publish the matching GitHub release assets before deploying a website revision with new download links.
+
+Version 0.9.26 fixes engine installation on a fresh Windows system. The manager creates missing Epic registration folders before downloading engine files. It writes the engine record only after verifying the manifest.
 
 Version 0.9.25 adds an optional Windows 11 context menu for `.uproject` files under Settings → Projects. Both editions include the experimental unsigned extension. Windows requires administrator approval for first-time installation for all users. Each account can show or hide the commands separately, independently of the double-click association.
 
