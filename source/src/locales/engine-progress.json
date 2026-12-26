@@ -1,0 +1,98 @@
+{
+  "en": {
+    "Показать ход проверки": "Show verification progress",
+    "Показать ход операции": "Show operation progress",
+    "Продолжить настройку": "Continue setup",
+    "Скрыть окно": "Hide window",
+    "Подготовка проверки": "Preparing verification",
+    "Проверка файлов": "Verifying files",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "You can close this window. Progress will remain visible on the Engines tab.",
+    "Открыть результат": "View result",
+    "Требуется подтверждение": "Confirmation required",
+    "Показать подробности": "Show details"
+  },
+  "de": {
+    "Показать ход проверки": "Prüfungsfortschritt anzeigen",
+    "Показать ход операции": "Fortschritt des Vorgangs anzeigen",
+    "Продолжить настройку": "Einrichtung fortsetzen",
+    "Скрыть окно": "Fenster ausblenden",
+    "Подготовка проверки": "Prüfung wird vorbereitet",
+    "Проверка файлов": "Dateien werden überprüft",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "Sie können dieses Fenster schließen. Der Fortschritt bleibt auf der Registerkarte „Engines“ sichtbar.",
+    "Открыть результат": "Ergebnis anzeigen",
+    "Требуется подтверждение": "Bestätigung erforderlich",
+    "Показать подробности": "Details anzeigen"
+  },
+  "it": {
+    "Показать ход проверки": "Mostra avanzamento della verifica",
+    "Показать ход операции": "Mostra avanzamento dell’operazione",
+    "Продолжить настройку": "Continua la configurazione",
+    "Скрыть окно": "Nascondi finestra",
+    "Подготовка проверки": "Preparazione della verifica",
+    "Проверка файлов": "Verifica dei file",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "Puoi chiudere questa finestra. L’avanzamento dell’operazione resterà visibile nella scheda «Motori».",
+    "Открыть результат": "Visualizza risultato",
+    "Требуется подтверждение": "Conferma necessaria",
+    "Показать подробности": "Mostra dettagli"
+  },
+  "es": {
+    "Показать ход проверки": "Mostrar progreso de la verificación",
+    "Показать ход операции": "Mostrar progreso de la operación",
+    "Продолжить настройку": "Continuar la configuración",
+    "Скрыть окно": "Ocultar ventana",
+    "Подготовка проверки": "Preparando la verificación",
+    "Проверка файлов": "Verificando archivos",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "Puedes cerrar esta ventana. El progreso seguirá visible en la pestaña «Motores».",
+    "Открыть результат": "Ver resultado",
+    "Требуется подтверждение": "Se requiere confirmación",
+    "Показать подробности": "Mostrar detalles"
+  },
+  "fr": {
+    "Показать ход проверки": "Afficher la progression de la vérification",
+    "Показать ход операции": "Afficher la progression de l’opération",
+    "Продолжить настройку": "Poursuivre la configuration",
+    "Скрыть окно": "Masquer la fenêtre",
+    "Подготовка проверки": "Préparation de la vérification",
+    "Проверка файлов": "Vérification des fichiers",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "Vous pouvez fermer cette fenêtre. La progression restera visible dans l’onglet « Moteurs ».",
+    "Открыть результат": "Voir le résultat",
+    "Требуется подтверждение": "Confirmation requise",
+    "Показать подробности": "Afficher les détails"
+  },
+  "zh": {
+    "Показать ход проверки": "显示验证进度",
+    "Показать ход операции": "显示操作进度",
+    "Продолжить настройку": "继续设置",
+    "Скрыть окно": "隐藏窗口",
+    "Подготовка проверки": "正在准备验证",
+    "Проверка файлов": "正在验证文件",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "可以关闭此窗口。你仍可在“引擎”选项卡中查看操作进度。",
+    "Открыть результат": "查看结果",
+    "Требуется подтверждение": "需要确认",
+    "Показать подробности": "显示详情"
+  },
+  "ja": {
+    "Показать ход проверки": "検証の進行状況を表示",
+    "Показать ход операции": "処理の進行状況を表示",
+    "Продолжить настройку": "設定を続ける",
+    "Скрыть окно": "ウィンドウを非表示",
+    "Подготовка проверки": "検証を準備中",
+    "Проверка файлов": "ファイルを検証中",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "このウィンドウは閉じてもかまいません。進行状況は「エンジン」タブで引き続き確認できます。",
+    "Открыть результат": "結果を表示",
+    "Требуется подтверждение": "確認が必要です",
+    "Показать подробности": "詳細を表示"
+  },
+  "ko": {
+    "Показать ход проверки": "검증 진행 상황 보기",
+    "Показать ход операции": "작업 진행 상황 보기",
+    "Продолжить настройку": "설정 계속하기",
+    "Скрыть окно": "창 숨기기",
+    "Подготовка проверки": "검증 준비 중",
+    "Проверка файлов": "파일 검증 중",
+    "Окно можно закрыть. Ход операции останется на вкладке «Движки».": "이 창을 닫아도 됩니다. ‘엔진’ 탭에서 작업 진행 상황을 계속 확인할 수 있습니다.",
+    "Открыть результат": "결과 보기",
+    "Требуется подтверждение": "확인 필요",
+    "Показать подробности": "세부 정보 보기"
+  }
+}

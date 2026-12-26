@@ -25,7 +25,7 @@ fn mapped(info: &Package, target: &str) -> Result<(PathBuf,BTreeMap<String,PathB
     let (root,mut entries,_)=install_files_mode(info,root.to_str().ok_or("Некорректный путь")?,Some(name),true)?;
     // The destination descriptor carries the user's name, engine and plugin settings.
     entries.retain(|_,p|!p.extension().is_some_and(|s|s.eq_ignore_ascii_case("uproject")));
-    let compatible=info.engines.iter().any(|v|v.trim_start_matches("UE_")==value["EngineAssociation"].as_str().unwrap_or(""));
+    let compatible=supports_engine(info,value["EngineAssociation"].as_str().unwrap_or(""));
     Ok((root,entries,compatible))
 }
 fn key(path:&Path)->String {path.to_string_lossy().replace('\\',"/").to_lowercase()}
@@ -43,7 +43,7 @@ fn make_update(old:&Package,new:&Package,target:&str)->Result<UpdatePlan,String>
 }
 fn make_update_progress(old:&Package,new:&Package,target:&str,work:&mut dyn FnMut(Progress))->Result<UpdatePlan,String>{
     if old.asset_id.is_empty()||old.asset_id!=new.asset_id||old.kind!=new.kind||old.id==new.id {return Err("Выберите две разные копии одного материала в Vault".into());}
-    if !old.engines.iter().any(|e|new.engines.contains(e)){return Err("Для обновления нужны копии для одной версии UE".into());}
+    if !old.engines.iter().any(|e|supports_engine(new,e)){return Err("Для обновления нужны копии для одной версии UE".into());}
     let (root,old_map,_)=mapped(old,target)?;
     let (new_root,new_map,compatible)=mapped(new,target)?;
     if root!=new_root||!root.is_dir(){return Err("Каталог назначения изменился".into());}
@@ -315,6 +315,9 @@ mod tests {
         f.old=package_at(&f.root.join("plugin-old"),"old",&[("Demo/Demo.uplugin",b"old"),("Demo/Content/Thing.uasset",b"same")]);f.old.kind="Plugin".into();
         f.new=package_at(&f.root.join("plugin-new"),"new",&[("Demo/Demo.uplugin",b"new"),("Demo/Content/Thing.uasset",b"same")]);f.new.kind="Plugin".into();
         put(&f.root.join("project"),"Plugins/Demo/Demo.uplugin",b"old");put(&f.root.join("project"),"Plugins/Demo/Content/Thing.uasset",b"same");
+        f.new.engines=vec!["5.9".into()];
+        assert!(make_update(&f.old,&f.new,&f.target).is_err());
+        f.new.engines=vec!["5.8".into()]; // old metadata uses UE_5.8
         let result=apply_update(make_update(&f.old,&f.new,&f.target).unwrap(),"changed",true,&f.root.join("backups"),|_|{}).unwrap();assert_eq!(result.copied,1);let backup=PathBuf::from(result.backup_path.unwrap());assert!(backup.join("Demo.uplugin").exists());assert!(!backup.join("Demo.uproject").exists());assert!(f.root.join("project/Content/A.uasset").exists());
     }
     #[test]

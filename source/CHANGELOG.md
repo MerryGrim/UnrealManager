@@ -1,5 +1,11 @@
 # Change notes
 
+## 0.9.30
+
+- Group updates for each Vault plugin on one card, with separate builds for each UE version. When Fab offers a Windows build for a newer engine, download and install it for that version while keeping the older copy.
+- Right-click a plugin tile in Plugins to download a compatible build or install one already in the Vault.
+- Reopen a hidden engine file check from Engines, even during preparation. Follow its progress and view the results after it finishes.
+
 ## 0.9.29
 
 - Start permanent engine removal immediately after confirmation and safety checks. The dialog counts deleted items as it goes. Read-only files inside the engine folder can be deleted without changing the attributes of other hard links.

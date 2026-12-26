@@ -1,11 +1,11 @@
 import type { FabItem } from '../EpicLibrary';
 
-export const engineVersion = (value: string) => value.replace(/^UE_/, '');
+export const engineVersion = (value: string) => value.trim().replace(/^UE_/i, '');
 
 export function materialVersions(versions: FabItem['versions']) {
   const choices = new Map<string, { key: string; artifactId: string; engine: string; shared: boolean }>();
   for (const version of versions) {
-    if (version.platforms.length && !version.platforms.some(p => p.toLowerCase().includes('win'))) continue;
+    if (version.platforms.length && !version.platforms.some(p => /^win/i.test(p.trim()))) continue;
     for (const raw of version.engines) {
       const engine = engineVersion(raw);
       if (!/^\d+\.\d+(?:\.\d+)?$/.test(engine)) continue;

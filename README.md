@@ -4,8 +4,8 @@ An independent, lightweight Unreal Engine manager for **Windows x64**.
 Manage engines, projects, Fab assets, Vault content and plugins in one desktop
 application, without a game storefront.
 
-**Version 0.9.29.** Update from 0.9.13 through 0.9.28 under **Settings → App updates**.
-See the [0.9.29 change notes](source/CHANGELOG.md).
+**Version 0.9.30.** Update from 0.9.13 through 0.9.29 under **Settings → App updates**.
+See the [0.9.30 change notes](source/CHANGELOG.md).
 
 **Upgrading from 0.9.12 or older:** install 0.9.13 manually once with Setup or
 the portable ZIP, preserving your existing profile. This release establishes a
@@ -73,6 +73,8 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
 - Install, verify, modify or remove engines with component selection. While an
   engine downloads, you can queue another installation or update and follow each
   job in Downloads.
+- Hide the engine file check and reopen it from **Engines** to see progress or
+  results. You can reopen the dialog even while the check is being prepared.
 - Confirming permanent removal starts deleting the engine folder immediately,
   including read-only files, plugins and any projects inside. If Windows blocks
   a file, close the program using it and retry the remaining items. The manager
@@ -107,6 +109,10 @@ Website languages: [Русский](https://merrygrim.github.io/UnrealManager/?l
 - Sort the library locally by name in either direction, asset type, UE version
   newest/oldest, or downloaded/not downloaded first. Choose page size at the bottom.
 - Download and install assets, projects and plugins; inspect update conflicts.
+- See one card per Vault plugin in **Updates**, with builds grouped by UE
+  version. If Fab offers a Windows build for UE 5.9, for example, you can
+  install it alongside the UE 5.8 copy. Right-click the plugin tile in
+  **Plugins** for download and install shortcuts.
 - Classify owned Unreal Engine content from Fab metadata and Epic package
   descriptions before downloading,
   including complete projects outside the local Vault and catalogue plugins.
@@ -179,11 +185,11 @@ The selected mode does not tell you which GPU is active. See the
 [runtime measurement procedure](verification/README.md) to check GPU activity
 on your computer.
 
-## Download 0.9.29
+## Download 0.9.30
 
-[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.29/UnrealManager-0.9.29-Windows-x64-Setup.exe) ·
-[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.29/UnrealManager-0.9.29-Windows-x64-Portable.zip) ·
-[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.29)
+[Windows x64 installer](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.30/UnrealManager-0.9.30-Windows-x64-Setup.exe) ·
+[Portable ZIP](https://github.com/MerryGrim/UnrealManager/releases/download/v0.9.30/UnrealManager-0.9.30-Windows-x64-Portable.zip) ·
+[Release notes and checksums](https://github.com/MerryGrim/UnrealManager/releases/tag/v0.9.30)
 
 The installer installs for the current user. For portable use, extract the ZIP to
 a writable directory and keep `portable.marker` beside `unreal-manager.exe`.

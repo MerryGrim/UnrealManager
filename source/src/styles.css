@@ -378,6 +378,12 @@ button:not(.fab-tile) { min-height:40px; line-height:20px; justify-content:cente
 @media(max-width:700px) { .update-card-heading { flex-wrap:wrap; }.update-status { flex-basis:100%; }.update-options label { flex-wrap:wrap; }.update-footer { flex-wrap:wrap; } }
 
 .updates-toolbar .downloaded-filter { margin:0; }
+.update-title b, .plugin-upgrade { color:var(--accent); font-weight:600; }
+.update-options label { min-width:0; flex-wrap:wrap; color:var(--muted); }
+.update-options select, .update-check-issues select { max-width:min(100%, 400px); background:var(--panel); border-color:var(--border); color:var(--text); }
+.update-footer > .muted { flex:1 1 180px; line-height:1.55; }
+.update-footer { flex-wrap:wrap; }
+.update-footer > button { max-width:100%; white-space:normal; }
 .update-modes { border:1px solid var(--border); border-radius:12px; padding:14px; display:grid; gap:16px; }
 .update-modes label { display:flex; align-items:flex-start; gap:10px; cursor:pointer; }.update-modes input { width:auto; margin-top:3px; accent-color:#71a8ff; }.update-modes small { display:block; color:var(--muted); margin-top:5px; line-height:1.5; }.update-file-list { margin-top:12px; font-size:12px; }.update-file-list ul { max-height:160px; overflow:auto; overflow-wrap:anywhere; padding-left:20px; }.update-operation { display:flex; align-items:center; gap:10px; font-size:13px; overflow-wrap:anywhere; }.project-update-dialog h3 { display:flex; align-items:center; gap:8px; }
 .vault-dialog .update-modes input[type=radio] { width:16px; height:16px; min-height:0; margin:3px 0 0; padding:0; flex-shrink:0; }
@@ -549,6 +555,19 @@ input[type=checkbox]{padding:0}
 .engine-progress-step .engine-progress-metrics{flex:1;min-height:48px;overflow:auto;overscroll-behavior:contain;padding-right:4px}
 .engine-progress-step .project-delete-path{margin:8px 0;font-size:12px}
 .engine-progress-step .wizard-steps{padding:6px 0}
+.engine-pending-plan, .engine-result-notice { display:flex; align-items:center; gap:12px; min-width:0; width:100%; }
+.engine-plan-banner, .engine-result-notice { padding:14px; border:1px solid var(--border); border-radius:12px; background:var(--panel); font-size:13px; margin:10px 0; overflow-wrap:anywhere; }
+.engine-result-notice { flex-wrap:wrap; white-space:pre-line; }
+.engine-result-notice button { margin-left:auto; }
+.engine-plan-banner .engine-pending-plan { margin-top:10px; }
+button.engine-tile-progress { display:grid; width:100%; gap:8px; min-width:0; height:auto; padding:12px 14px; text-align:left; justify-content:stretch; white-space:normal; grid-template-columns:minmax(0,1fr); }
+.engine-activity-heading, .engine-activity-file { display:flex; gap:8px 16px; align-items:center; justify-content:space-between; }
+.engine-activity-heading { flex-wrap:wrap; }
+.engine-activity-heading strong { color:var(--accent); }
+.engine-activity-file { color:var(--muted); white-space:nowrap; font-weight:400; }
+.engine-activity-file span:last-child { overflow:hidden; text-overflow:ellipsis; }
+.engine-hide-hint { font-size:12px; line-height:1.45; }
+@media(max-height:640px){.engine-hide-hint{display:none}}
 .engine-delete-dialog .wizard-footer{position:sticky;bottom:-24px;background:var(--panel);padding-bottom:12px;z-index:2}
 @media(max-height:640px){
  .engine-modal-backdrop .engine-progress-step{--dialog-inset:16px;padding:16px}

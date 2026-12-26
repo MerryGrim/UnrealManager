@@ -10,6 +10,7 @@ import type {VaultTask} from './VaultResumeTasks';
 import { historyKey, readDownloadHistory, seedDownloadHistory, recordDownload, clearDownloadHistory } from './DownloadHistory';
 import { materialAction } from './LibraryTile';
 import { engineVersion, materialVersions } from './lib/materialVersions';
+import { supportsVersion } from './lib/updateChoices';
 import { useEffect, useRef, useState } from 'react';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
@@ -22,7 +23,9 @@ export type UpdateTransfer = {
     phase: string;
     percent: number | null;
     newId?: string;
+    currentId?: string;
 };
+export const transferKey = (asset: string, artifact: string, engine: string) => JSON.stringify([asset, artifact, engine]);
 export type VaultPackage = {
     artifactId?: string;
     selectedEngine?: string;
@@ -199,7 +202,8 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
         if (next.completed) {
             for (const entry of removed.filter(item => item.packageId === next.completed!.id)) {
                 if (entry.install) void onProjectsChanged();
-                if (entry.updateId) setUpdateTransfers(current => ({...current, [entry.updateId!]: {state:'done',phase:'Обновлено в Vault',percent:100,newId:next.completed!.id}}));
+                if (entry.updateId) setUpdateTransfers(current => ({...current,
+                    [transferKey(entry.assetId,entry.artifactId,entry.selectedEngine)]: {currentId:entry.updateId,state:'done',phase:'Обновлено в Vault',percent:100,newId:next.completed!.id}}));
             }
             setHistory(current => recordDownload(current, next.completed!));
             void refresh();
@@ -261,7 +265,7 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
             setEpicScan(null);
         }
     };
-    const select = (item: FabItem, installNow = false, downloadOnly = false) => {
+    const select = (item: FabItem, installNow = false, downloadOnly = false, versionKey = '') => {
         if (activeDownload && activeDownload.item.id === item.id && !installNow && !downloadOnly) {
             setViewingTransfer(true);
             setSelected(activeDownload.item);
@@ -284,7 +288,7 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
         setInspectingDraft(false);
         setProjectEngine('');
         setProjectName(suggestedName(item.title));
-        setArtifact('');
+        setArtifact(versionKey);
         setPlan(null);
         setError('');
         setMessage('');
@@ -297,9 +301,10 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
         setAcceptVersion(false);
     };
     const openUpdate = async (item: FabItem, artifactId: string, engine: string, currentId: string) => {
-        if (submitting.current.has(currentId)) return;
-        submitting.current.add(currentId);
-        const report = (transfer: UpdateTransfer) => setUpdateTransfers(current => ({...current, [currentId]:transfer}));
+        const key = transferKey(item.id,artifactId,engine);
+        if (submitting.current.has(key)) return;
+        submitting.current.add(key);
+        const report = (transfer: UpdateTransfer) => setUpdateTransfers(current => ({...current, [key]:{...transfer,currentId}}));
         report({state:'preparing',phase:'Подготавливаем обновление…',percent:null});
         try {
             const snapshot = queueRef.current;
@@ -312,11 +317,11 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
                 acceptQueue(await invoke<VaultQueueSnapshot>('vault_queue_enqueue',{request:{assetId:item.id,artifactId,selectedEngine:engine,title:item.title,updateId:currentId}}));
             }
             setUpdateTransfers(current => {
-                if (current[currentId]?.state !== 'preparing') return current;
-                const next = {...current}; delete next[currentId]; return next;
+                if (current[key]?.state !== 'preparing') return current;
+                const next = {...current}; delete next[key]; return next;
             });
         } catch(e) {report({state:'error',phase:String(e),percent:null});}
-        finally {submitting.current.delete(currentId);}
+        finally {submitting.current.delete(key);}
     };
     const versionChoices = materialVersions(selected?.versions || []);
     const chosenVersion = versionChoices.find(v => v.key === artifact);
@@ -404,7 +409,7 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
         setError('');
         setMessage('');
         setProgress({ phase: 'Подключаемся к серверу загрузки…', done: 0, total: plan.bytes, filesDone: 0, filesTotal: plan.files, networkBytes: 0, bytesPerSecond: 0 });
-        const report=(state:'downloading'|'done'|'error',phase:string,percent:number|null,newId?:string)=>{if(updateId)setUpdateTransfers(current=>({...current,[updateId]:{state,phase,percent,newId}}));};
+        const report=(state:'downloading'|'done'|'error',phase:string,percent:number|null,newId?:string)=>{if(updateId)setUpdateTransfers(current=>({...current,[transferKey(selected.id,plan.artifactId || '',plan.selectedEngine || '')]:{state,phase,percent,newId,currentId:updateId}}));};
         const onProgress = new Channel<Progress>(p=>{setProgress(p);report('downloading',p.paused?'На паузе':p.phase,Math.min(100,Math.floor(p.done/Math.max(1,p.total)*100)));});
         try {
             const downloaded = await invoke<VaultPackage>('vault_download', { id: plan.id, onProgress,intent:{mode:mode||'vault',project:target,projectName,engineVersion:projectEngine,updateId} });
@@ -477,7 +482,24 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
     };
     const forgetDownload=async(id:string)=>{await invoke('vault_resume_forget',{id});await refreshPending();};
     useEffect(()=>{const handler=(event:Event)=>{void resumeDownload((event as CustomEvent<string>).detail);};window.addEventListener('um-resume-vault',handler);return()=>window.removeEventListener('um-resume-vault',handler);},[busy,pendingDownloads,activeDownload]);
-    const openInstall = (requested: VaultPackage, destination?: 'project' | 'engine') => { const current=items.find(current=>current.id===requested.id); const item=requested.kind==='Asset' && current && current.kind!=='Asset'?current:requested; setPluginChoice(item.kind === 'Plugin' && !destination); setPluginDestination(destination || 'project'); setInstallItem(item); setArtifact(''); setProjectEngine(''); setProjectName(suggestedName(item.title)); setTarget(''); setPreview(null); setAcceptVersion(false); setError(''); setMessage(''); };
+    const [installBranch, setInstallBranch] = useState('');
+    const openInstall = (requested: VaultPackage, destination?: 'project' | 'engine', branch = '') => {
+        const current = items.find(p => p.id === requested.id);
+        const item = requested.kind === 'Asset' && current && current.kind !== 'Asset' ? current : requested;
+        const paths = engines.filter(e => e.version === branch && supportsVersion(item, branch));
+        setInstallBranch(branch);
+        setPluginChoice(item.kind === 'Plugin' && !destination);
+        setPluginDestination(destination || 'project');
+        setInstallItem(item);
+        setArtifact('');
+        setProjectEngine('');
+        setProjectName(suggestedName(item.title));
+        setTarget(destination === 'engine' && paths.length === 1 ? paths[0].path : '');
+        setPreview(null);
+        setAcceptVersion(false);
+        setError('');
+        setMessage('');
+    };
     const inspect = async () => {
         if (!installItem)
             return;
@@ -507,6 +529,7 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
             const n = await invoke<number>('vault_install', { id: installItem.id, project: target, projectName: installItem.kind === 'Project' ? projectName : null, engineVersion: installItem.kind === 'Project' ? projectEngine : null,onProgress });
             await onProjectsChanged();
             setMessage(`Установка завершена: добавлено файлов ${n}. ${preview.target}`);
+            if (installItem.kind === 'Plugin' && pluginDestination === 'engine') void refresh();
             setInstallItem(null);
         }
         catch (e) {
@@ -519,6 +542,9 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
         }
     };
     const liveTransfers = {...updateTransfers};
+    for (const t of Object.values(updateTransfers)) {
+        if (t.currentId && (t.state === 'preparing' || t.state === 'downloading')) liveTransfers[t.currentId] = t;
+    }
     for (const entry of queue.items) {
         if (entry.updateId && (entry.status==='preparing'||entry.status==='downloading'||entry.status==='pending'||liveTransfers[entry.updateId]?.state!=='error')) liveTransfers[entry.updateId]=queueUpdateTransfer(entry);
     }
@@ -531,8 +557,8 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
         setTarget('');
         setPreview(null);
         setAcceptVersion(false);
-    } }}>{tr(items.filter(p => p.kind === 'Plugin' && (installItem.assetId ? p.assetId === installItem.assetId : p.title === installItem.title)).map(p => <option key={p.id} value={p.id}>{tr("UE ")}{tr(p.engines.map(engineVersion).join(', ') || 'не указана')}{tr(" · ")}{tr(p.source || 'Unreal Manager')}</option>))}</select></label><p className="muted">{installItem.path}</p><div className="asset-actions"><button disabled={busy} onClick={() => { setPluginDestination('project'); setPluginChoice(false); setTarget(''); }}><FolderOpen size={20}/>{tr("Копировать в проект")}</button><button disabled={busy} onClick={() => { setPluginDestination('engine'); setPluginChoice(false); setTarget(''); }}><PackageOpen size={20}/>{tr("Установить на движок")}</button></div></>;
-    const compatibleEngines = engines.filter(e => installItem?.engines.map(engineVersion).includes(e.version));
+    } }}>{tr(items.filter(p => p.kind === 'Plugin' && (installItem.assetId ? p.assetId === installItem.assetId : p.title === installItem.title)).map(p => <option key={p.id} value={p.id}>{tr("UE ")}{tr(p.engines.map(engineVersion).join(', ') || 'не указана')}{tr(" · ")}{p.buildVersion || tr(p.source || 'Unreal Manager')} · {p.id.slice(0,7)}</option>))}</select></label><p className="muted">{installItem.path}</p><div className="asset-actions"><button disabled={busy} onClick={() => { setPluginDestination('project'); setPluginChoice(false); setTarget(''); }}><FolderOpen size={20}/>{tr("Копировать в проект")}</button><button disabled={busy} onClick={() => { setPluginDestination('engine'); setPluginChoice(false); setTarget(''); }}><PackageOpen size={20}/>{tr("Установить на движок")}</button></div></>;
+    const compatibleEngines = engines.filter(e => installItem && supportsVersion(installItem, e.version) && (!installBranch || e.version === installBranch));
     const engineField = <label className="wizard-field">{tr("Установленный движок")}<select aria-label={tr("Движок для плагина")} disabled={busy} value={target} onChange={e => { setTarget(e.target.value); setPreview(null); }}><option value="">{tr("Выберите Unreal Engine")}</option>{tr(compatibleEngines.map(e => <option key={e.path} value={e.path}>{tr("UE ")}{e.version}{tr(" · ")}{e.path}</option>))}</select>{tr(!compatibleEngines.length && <small className="muted">{tr("Совместимый движок не установлен. Скачайте другую версию плагина или установите подходящий Unreal Engine.")}</small>)}</label>;
     const nameField = <label className="wizard-field">{tr("Имя файла проекта")}<div className="project-name-field"><input aria-label={tr("Имя файла проекта")} value={projectName} disabled={installItem ? busy : draftBusy} maxLength={64} onChange={e => { setProjectName(e.target.value); setPlan(null); setPreview(null); setAcceptVersion(false); }}/><span>{tr(".uproject")}</span></div><small className="muted">{tr("Латинские буквы, цифры и подчёркивание. Начните с буквы.")}</small></label>;
     const supportedEngines = (installItem?.engines || selected?.engineVersions || []).map(engineVersion);
@@ -588,7 +614,7 @@ export function useVault(projects: UnrealProject[], onProjectsChanged: () => Pro
       {tr(installItem.kind === 'Plugin' ? <ol className="vault-steps" aria-label={tr("Этапы установки плагина")}><li className={pluginChoice ? 'current' : 'done'}>{tr("1. Версия и действие")}</li><li className={pluginChoice ? '' : preview ? 'done' : 'current'}>{tr("2. Место установки")}</li><li className={preview ? 'current' : ''}>{tr("3. Проверка")}</li></ol> : <ol className="vault-steps" aria-label={tr("Этапы")}><li className={!preview ? 'current' : 'done'}>{tr("1. Место установки")}</li><li className={preview ? 'current' : ''}>{tr("2. Проверка")}</li></ol>)}{tr(pluginChoice && pluginOptions)}{tr(!preview && !pluginChoice && <><p>{tr(installItem.kind === 'Project' ? 'Укажите полный путь к новому каталогу проекта.' : engineInstall ? 'Выберите установленный совместимый движок.' : 'Выберите проект. Существующие отличающиеся файлы не перезаписываются.')}</p>
       {tr(installItem.kind === 'Project' && <>{tr(nameField)}{tr(projectEngineField)}</>)}{tr(engineInstall && engineField)}{tr(!engineInstall && installItem.kind !== 'Project' && <select disabled={busy} value={target} onChange={e => { setTarget(e.target.value); setPreview(null); }}><option value="">{tr("Выберите проект")}</option>{tr(projects.map(p => <option key={p.path} value={p.path}>{p.name}{tr(" · ")}{tr(p.engineAssociation || 'версия не указана')}</option>))}</select>)}
       {tr(!engineInstall && <div className="path-picker"><input aria-label={tr("Путь установки")} disabled={busy} value={target} onChange={e => { setTarget(e.target.value); setPreview(null); }} placeholder={tr(installItem.kind === 'Project' ? 'Путь установки' : 'Полный путь к .uproject')}/>
-      <button disabled={busy || picking} onClick={() => browse(installItem.kind, installItem.title)}><FolderOpen size={17}/>{tr(picking ? 'Открываем…' : installItem.kind === 'Project' ? 'Выбрать папку…' : 'Выбрать проект…')}</button></div>)}<div className="wizard-footer"><button hidden={installItem.kind !== 'Plugin'} disabled={busy || picking} onClick={() => { setPluginChoice(true); setTarget(''); setPreview(null); setAcceptVersion(false); }}>{tr("Назад")}</button><button className="primary" disabled={busy || picking || !target || (installItem.kind === 'Project' && (!projectName || !validProjectEngine))} onClick={inspect}>{tr(busy ? 'Проверяем файлы…' : 'Далее')}</button></div></>)}
+      <button disabled={busy || picking} onClick={() => browse(installItem.kind, installItem.title)}><FolderOpen size={17}/>{tr(picking ? 'Открываем…' : installItem.kind === 'Project' ? 'Выбрать папку…' : 'Выбрать проект…')}</button></div>)}<div className="wizard-footer"><button hidden={installItem.kind !== 'Plugin'} disabled={busy || picking} onClick={() => { setInstallBranch(''); setPluginChoice(true); setTarget(''); setPreview(null); setAcceptVersion(false); }}>{tr("Назад")}</button><button className="primary" disabled={busy || picking || !target || (installItem.kind === 'Project' && (!projectName || !validProjectEngine))} onClick={inspect}>{tr(busy ? 'Проверяем файлы…' : 'Далее')}</button></div></>)}
       {tr(preview && <><button disabled={busy} onClick={() => { setPreview(null); setAcceptVersion(false); }}>{tr("Назад")}</button><p>{tr(preview.files)}{tr(" файлов · Уже совпадают: ")}{tr(preview.existing)}</p><p className="muted">{tr(preview.projectFile || preview.target)}</p>{tr(preview.conflicts.length > 0 ? <p role="alert" className="error-text">{tr("Конфликтов: ")}{tr(preview.conflicts.length)}{tr(". Установка заблокирована.")}<br />{tr(preview.conflicts.slice(0, 5).join('\n'))}</p> : <><p>{tr("Конфликтов файлов нет.")}</p>{tr(!preview.compatible && <label className="remember"><input type="checkbox" checked={acceptVersion} onChange={e => setAcceptVersion(e.target.checked)}/>{tr("Версия проекта не совпадает с заявленными версиями материала (")}{tr(installItem.engines.join(', '))}{tr("). Установить выбранную версию.")}</label>)}<button className="primary" disabled={busy || (!preview.compatible && !acceptVersion)} onClick={install}>{tr(busy ? 'Устанавливаем…' : materialAction(installItem.kind))}</button></>)}</>)}{tr(status)}
     </section></ModalFocusScope>)}</>
     };

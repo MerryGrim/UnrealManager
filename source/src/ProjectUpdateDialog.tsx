@@ -6,6 +6,7 @@ import { FolderOpen, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import type { VaultPackage } from './Vault';
 import type { EngineInstall, UnrealProject } from './lib/backend';
 import { engineVersion } from './lib/materialVersions';
+import { sameMaterial } from './lib/updateChoices';
 type WorkProgress={phase:string;done:number;total:number;filesDone:number;filesTotal:number};
 const workSize=(bytes:number)=>`${(bytes/1048576).toLocaleString(getLocale(),{maximumFractionDigits:1})} ${tr('МБ')}`;
 type Preview = {
@@ -47,7 +48,7 @@ export function ProjectUpdateDialog({ items, projects, engines, initial, initial
     useEffect(()=>{if(operationVisible)operation.current?.closest<HTMLElement>('[role="dialog"]')?.scrollTo({top:0});},[operationVisible]);
     const lock = useRef(false);
     const old = items.find(p => p.id === oldId), fresh = items.find(p => p.id === newId);
-    const sameMaterial = (a: VaultPackage, b: VaultPackage) => !!a.assetId && a.assetId === b.assetId && a.kind === b.kind && a.id !== b.id && a.engines.some(e => b.engines.map(engineVersion).includes(engineVersion(e)));
+
     const candidates = old ? items.filter(p => sameMaterial(old, p)) : [];
     const sources = items.filter(p => items.some(other => sameMaterial(p, other)));
     const label = (p: VaultPackage) => `${p.title} · UE ${p.engines.map(engineVersion).join(', ')} · ${p.buildVersion || p.source || 'Vault'} · ${p.id.slice(0, 7)}`;

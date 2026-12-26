@@ -113,6 +113,29 @@ fn valid_hash(hash: &str) -> bool { hash.len() == 40 && hash.bytes().all(|c| c.i
 const EPIC_CACHE_SOURCE:&str="Epic Games Launcher";
 fn same_cached_files(left:&Package,right:&Package)->bool{left.asset_id==right.asset_id&&crate::content_kind::from_paths(&left.kind,left.hashes.keys())==crate::content_kind::from_paths(&right.kind,right.hashes.keys())&&left.hashes==right.hashes}
 fn normalized_engine(value:&str)->String{let value=value.trim();value.get(..3).filter(|p|p.eq_ignore_ascii_case("UE_")).map(|_|&value[3..]).unwrap_or(value).to_ascii_lowercase()}
+fn supports_engine(info:&Package,version:&str)->bool{
+    let target=normalized_engine(version);
+    !target.is_empty()&&info.engines.iter().any(|e|normalized_engine(e)==target)
+}
+fn windows_engines(versions:&[crate::epic::AssetVersion],artifact:&str)->Vec<String>{
+    // The same artifact can occupy several rows. Only combine Windows rows
+    // for that particular artifact, never the item's catalogue-wide versions.
+    let mut seen=BTreeSet::new();
+    versions.iter().filter(|v|v.artifact_id==artifact&&(v.platforms.is_empty()||
+        v.platforms.iter().any(|p|p.trim().get(..3).is_some_and(|s|s.eq_ignore_ascii_case("win")))))
+        .flat_map(|v|&v.engines).filter(|e|seen.insert(normalized_engine(e))).cloned().collect()
+}
+fn plugin_package_id(vault:&Path,legacy_id:&str,engines:&[String])->Result<String,String>{
+    // Publishers can reuse the same artifact, build and files for a different
+    // UE branch. Retain compatible pre-existing records and never repurpose one.
+    let branches=|values:&[String]|values.iter().map(|v|normalized_engine(v)).collect::<BTreeSet<_>>();
+    let supported=branches(engines);
+    if vault.join(legacy_id).exists()&&branches(&package_at(vault,legacy_id)?.engines)==supported {
+        return Ok(legacy_id.to_string());
+    }
+    let key=serde_json::to_string(&supported).map_err(|_|"Не удалось сравнить версии плагина")?;
+    Ok(digest(format!("{legacy_id}\n{key}").as_bytes()))
+}
 fn covers_requested_engines(cached:&Package,fresh:&Package)->bool{
     let declared:BTreeSet<_>=cached.engines.iter().map(|e|normalized_engine(e)).filter(|e|!e.is_empty()).collect();
     !fresh.engines.is_empty()&&fresh.engines.iter().all(|e|{let e=normalized_engine(e);!e.is_empty()&&declared.contains(&e)})
@@ -152,9 +175,12 @@ fn make_plan(item: super::epic::LibraryItem, artifact: &str, manifest: DownloadM
         }
     }
     let fingerprint = serde_json::to_string(&hashes).map_err(|_| "Не удалось сравнить описание файлов")?;
-    let id = digest(format!("{}\n{artifact}\n{}\n{fingerprint}", item.id, manifest.build_version_string).as_bytes());
-    let engines = item.versions.iter().find(|v| v.artifact_id == artifact).map(|v| v.engines.clone()).unwrap_or_default();
+    let mut id = digest(format!("{}\n{artifact}\n{}\n{fingerprint}", item.id, manifest.build_version_string).as_bytes());
+    let engines = windows_engines(&item.versions,artifact);
     let kind=crate::content_kind::from_paths(item.declared_kind(),hashes.keys());
+    if kind=="Plugin" {
+        id=plugin_package_id(&crate::storage::vault(),&id,&engines)?;
+    }
     Ok(Plan { intent:None, info: Package { artifact_id: artifact.into(), selected_engine: String::new(), build_version: manifest.build_version_string.clone(), source: String::new(), asset_id: item.id.clone(), path: crate::storage::vault().as_path().join(&id).to_string_lossy().into_owned(), id, title: item.title, kind, engines,
         bytes: manifest.total_size().try_into().map_err(|_| "Материал слишком велик")?, download_bytes: manifest.total_download_size().try_into().map_err(|_| "Материал слишком велик")?, files: files.len(), hashes }, files })
 }
@@ -182,10 +208,10 @@ pub async fn vault_queue_install_preview(app:tauri::AppHandle,epic:tauri::State<
 }
 async fn prepare_locked(app:&tauri::AppHandle,epic:&crate::epic::EpicState,id:&str,artifact:&str,engine_version:&str,account:Option<&str>)->Result<Plan,String>{
     let (item, manifest) = super::epic::download_manifest_bound(app,epic,id,artifact,account).await?;
-    if !item.versions.iter().any(|v| v.artifact_id==artifact && v.engines.iter().any(|e|e.trim_start_matches("UE_")==engine_version) && (v.platforms.is_empty() || v.platforms.iter().any(|p|p.to_lowercase().contains("win")))) {
+    let mut plan = make_plan(item,artifact,manifest)?;
+    if !supports_engine(&plan.info,engine_version) {
         return Err("Выбранный пакет не поддерживает указанную версию Unreal Engine для Windows".into());
     }
-    let mut plan = make_plan(item, &artifact, manifest)?;
     plan.info.selected_engine=engine_version.into();
     super::epic::remember_library_kind(epic,&plan.info.asset_id,&plan.info.kind).await;
     Ok(select_prepared_cache(plan,&crate::storage::vault(),epic_index()?.items))
@@ -446,7 +472,7 @@ fn plugin_engine_root(info:&Package,selected:&Path,engines:&[super::EngineInstal
     no_links(selected)?;
     let canonical=selected.canonicalize().map_err(io_error)?;
     let engine=engines.iter().find(|e|Path::new(&e.path).canonicalize().is_ok_and(|p|p==canonical)).ok_or("Выберите установленный Unreal Engine из списка")?;
-    if !info.engines.iter().any(|v|v.trim_start_matches("UE_")==engine.version){return Err("Эта версия плагина не поддерживает выбранный движок. Скачайте подходящую версию из библиотеки".into());}
+    if !supports_engine(info,&engine.version){return Err("Эта версия плагина не поддерживает выбранный движок. Скачайте подходящую версию из библиотеки".into());}
     let root=canonical.join("Engine");no_links(&root)?;Ok(root)
 }
 fn plugin_destination(engine:bool,name:&std::ffi::OsStr,suffix:&Path)->PathBuf{
@@ -468,7 +494,7 @@ fn engine_plugins()->Result<Vec<InstalledPlugin>,String>{
                 let mut bytes=Vec::new();File::open(&file).map_err(io_error)?.take(1024*1024).read_to_end(&mut bytes).map_err(io_error)?;
                 let descriptor:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"Не удалось прочитать описание установленного плагина")?;
                 let name=file.file_stem().ok_or("Некорректное имя плагина")?.to_string_lossy().into_owned();
-                let ids=packages.iter().filter(|p|p.kind=="Plugin"&&p.hashes.keys().any(|f|Path::new(f).file_name().is_some_and(|n|n.to_string_lossy().eq_ignore_ascii_case(&format!("{name}.uplugin"))))).map(|p|p.id.clone()).collect();
+                let ids=packages.iter().filter(|p|p.kind=="Plugin"&&supports_engine(p,&engine.version)&&p.hashes.keys().any(|f|Path::new(f).file_name().is_some_and(|n|n.to_string_lossy().eq_ignore_ascii_case(&format!("{name}.uplugin"))))).map(|p|p.id.clone()).collect();
                 result.push(InstalledPlugin{name:name.clone(),title:descriptor["FriendlyName"].as_str().unwrap_or(&name).into(),engine:engine.version.clone(),engine_path:engine.path.clone(),path:folder.to_string_lossy().into_owned(),vault_ids:ids});
             }
         }
@@ -535,7 +561,7 @@ fn install_files_mode(info: &Package, project: &str, project_name: Option<&str>,
     if selected.extension().and_then(|x| x.to_str()) != Some("uproject") { return Err("Выберите файл .uproject".into()); }
     let descriptor: serde_json::Value = serde_json::from_slice(&fs::read(&selected).map_err(io_error)?).map_err(|_| "Не удалось прочитать проект")?;
     let association = descriptor["EngineAssociation"].as_str().unwrap_or("");
-    let compatible = info.engines.iter().any(|v| v.trim_start_matches("UE_") == association);
+    let compatible = supports_engine(info,association);
     let root = selected.parent().ok_or("Не найден каталог проекта")?.to_path_buf();
     (root,compatible)};
     let mut entries = BTreeMap::new();
@@ -992,18 +1018,50 @@ fn content_diff(old:&BTreeMap<String,String>, new:&BTreeMap<String,String>)->(us
      new.keys().filter(|p|!old.contains_key(*p)).count(),
      old.keys().filter(|p|!new.contains_key(*p)).count())
 }
+fn engine_branch(value:&str)->Option<(u32,u32)>{
+    let value=normalized_engine(value);
+    let mut parts=value.split('.');
+    let number=|part:&str|part.bytes().all(|b|b.is_ascii_digit()).then(||part.parse::<u32>().ok()).flatten();
+    let result=(number(parts.next()?)?,number(parts.next()?)?);
+    if let Some(patch)=parts.next(){number(patch)?;}
+    parts.next().is_none().then_some(result)
+}
+fn plugin_manifest(info:&Package)->bool{
+    info.kind=="Plugin"&&info.hashes.keys()
+        .filter(|name|Path::new(name).extension().is_some_and(|ext|ext.eq_ignore_ascii_case("uplugin")))
+        .count()==1
+}
+fn update_source(old:&Package,asset_id:&str,engine:&str)->Result<(),String>{
+    if old.asset_id.is_empty()||old.asset_id!=asset_id{return Err("Не удалось однозначно связать пакет с библиотекой Fab".into());}
+    if supports_engine(old,engine){return Ok(());}
+    if plugin_manifest(old)&&engine_branch(engine).is_some_and(|target|
+        old.engines.iter().filter_map(|v|engine_branch(v)).any(|source|source<target)){
+        return Ok(());
+    }
+    Err("Для проверки выберите одну из исходных версий UE или более новую версию для плагина".into())
+}
+fn validate_update(old:&Package,latest:&Package,engine:&str)->Result<(),String>{
+    update_source(old,&latest.asset_id,engine)?;
+    if !supports_engine(latest,engine){return Err("Нет подходящего пакета Windows для этой версии UE".into());}
+    if !supports_engine(old,engine)&&!plugin_manifest(latest){return Err("Для выбранной версии UE не найден пакет с одним плагином".into());}
+    Ok(())
+}
+fn compare_update(old:&Package,latest:Package,engine:&str,packages:&[Package])->UpdateCheck{
+    let (changed,added,removed)=content_diff(&old.hashes,&latest.hashes);
+    // Equal bytes alone do not imply that the publisher supports this UE branch.
+    let same=supports_engine(old,engine)&&changed+added+removed==0;
+    let cached=if same{Some(old)}else{packages.iter().find(|p|
+        p.asset_id==latest.asset_id&&p.kind==latest.kind&&supports_engine(p,engine)&&content_diff(&p.hashes,&latest.hashes)==(0,0,0))};
+    UpdateCheck{current_id:old.id.clone(),latest_id:cached.map(|p|p.id.clone()).unwrap_or(latest.id),build_version:latest.build_version,changed,added,removed,bytes:latest.bytes,download_bytes:latest.download_bytes,status:if same{"current"}else if cached.is_some(){"downloaded"}else{"available"}.into()}
+}
 #[tauri::command]
 pub async fn vault_check_update(app:tauri::AppHandle, epic:tauri::State<'_,super::epic::EpicState>, id:String, asset_id:String, artifact:String, engine_version:String)->Result<UpdateCheck,String> {
     let old=package(&id)?;
-    if old.asset_id.is_empty() || old.asset_id!=asset_id {return Err("Не удалось однозначно связать пакет с библиотекой Fab".into());}
-    if !old.engines.iter().any(|e|e.trim_start_matches("UE_")==engine_version) {return Err("Для проверки выберите одну из исходных версий UE".into());}
+    update_source(&old,&asset_id,&engine_version)?;
     let (item,manifest)=super::epic::download_manifest(&app,&epic,&asset_id,&artifact).await?;
-    if !item.versions.iter().any(|v|v.artifact_id==artifact&&v.engines.iter().any(|e|e.trim_start_matches("UE_")==engine_version)&&(v.platforms.is_empty()||v.platforms.iter().any(|p|p.to_lowercase().contains("win")))) {return Err("Нет подходящего пакета Windows для этой версии UE".into());}
     let latest=make_plan(item,&artifact,manifest)?.info;
-    let (changed,added,removed)=content_diff(&old.hashes,&latest.hashes);
-    let same=changed+added+removed==0;
-    let cached=vault_list()?.into_iter().find(|p|p.asset_id==asset_id&&content_diff(&p.hashes,&latest.hashes)==(0,0,0));
-    Ok(UpdateCheck{current_id:id,latest_id:cached.as_ref().map(|p|p.id.clone()).unwrap_or(latest.id),build_version:latest.build_version,changed,added,removed,bytes:latest.bytes,download_bytes:latest.download_bytes,status:if same{"current"}else if cached.is_some(){"downloaded"}else{"available"}.into()})
+    validate_update(&old,&latest,&engine_version)?;
+    Ok(compare_update(&old,latest,&engine_version,&vault_list()?))
 }
 #[cfg(test)]
 mod update_tests {
@@ -1076,6 +1134,7 @@ pub(crate) async fn queue_download(app:&tauri::AppHandle,epic:&crate::epic::Epic
   // Authentication may rotate and persist session tokens while preparing the
   // manifest. Let that bounded operation finish; never drop it halfway through.
   let plan=prepare_locked(app,epic,&request.asset_id,&request.artifact_id,&request.selected_engine,Some(account)).await?;
+  if let Some(update_id)=&request.update_id{validate_update(&package(update_id)?,&plan.info,&request.selected_engine)?;}
   transfers::checkpoint(state).await?;
   queue_accept_package(&plan.info,&mut |info|prepared(info,false))?;
   // Persist ownership only after the no-prior-task check, before any save. A
@@ -1171,6 +1230,55 @@ fn install_queued(info:&Package,install:&crate::vault_queue::QueuedInstall,notif
  fn project_files()->[(&'static str,&'static [u8]);3]{[("DMD_MSS.uproject",br#"{"FileVersion":3,"EngineAssociation":"5.8"}"#),("Config/DefaultEngine.ini",b"[/Script/EngineSettings.GameMapsSettings]"),("Content/MSS/Demo.uasset",DATA)]}
  fn library_item(display_kind:&str,base_kind:&str)->crate::epic::LibraryItem{serde_json::from_value(serde_json::json!({"id":"fixture-asset","title":"Selected project","kind":display_kind,"catalogKind":base_kind,"engineVersions":["5.8"],"categories":[],"source":"Fixture","namespace":"fixture","versions":[{"artifactId":"project-artifact","engines":["5.8"],"platforms":["Windows"]}]})).unwrap()}
  fn selected_manifest(paths:&[&str])->DownloadManifest{DownloadManifest{build_version_string:"fixture-build".into(),file_manifest_list:paths.iter().map(|name|FileManifestList{filename:(*name).into(),file_hash:digest(b""),file_chunk_parts:vec![]}).collect(),..DownloadManifest::default()}}
+ fn plugin(engine:&str)->Package{
+  let mut item=library_item("Plugin","Plugin");item.versions[0].engines=vec![engine.into()];
+  make_plan(item,"project-artifact",selected_manifest(&["Demo/Demo.uplugin"])).unwrap().info
+ }
+ #[test]fn plugin_update_is_numeric_and_requires_a_real_manifest_for_the_same_asset(){
+  let old=plugin("UE_5.9");let next=plugin("5.10");
+  assert!(validate_update(&old,&next,"5.10").is_ok());
+  assert!(validate_update(&next,&old,"5.9").is_err());
+  assert!(validate_update(&old,&next,"5.11").is_err());
+  assert!(update_source(&old,&old.asset_id,"5.10-preview").is_err());
+  let mut other=next.clone();other.asset_id="unrelated".into();
+  assert!(validate_update(&old,&other,"5.10").is_err());
+  let fake=make_plan(library_item("Plugin","Plugin"),"project-artifact",selected_manifest(&["Content/Demo.uasset"])).unwrap().info;
+  assert!(validate_update(&plugin("5.7"),&fake,"5.8").is_err());
+  assert!(validate_update(&fake,&next,"5.10").is_err());
+  for kind in ["Asset","Project"]{
+   let mut material=old.clone();material.kind=kind.into();
+   assert!(validate_update(&material,&next,"5.10").is_err());
+   assert!(validate_update(&material,&material,"5.9").is_ok());
+  }
+ }
+ #[test]fn identical_plugin_files_are_available_until_the_selected_branch_is_cached(){
+  let old=plugin("UE_5.8");let next=plugin("5.9");
+  assert_ne!(old.id,next.id);assert_eq!(old.hashes,next.hashes);
+  let mut wrong=next.clone();wrong.asset_id="unrelated".into();
+  let result=compare_update(&old,next.clone(),"5.9",&[old.clone(),wrong]);
+  assert_eq!(result.status,"available");assert_eq!(result.latest_id,next.id);
+  let cached=compare_update(&old,next.clone(),"5.9",&[old.clone(),next.clone()]);
+  assert_eq!(cached.status,"downloaded");assert_eq!(cached.latest_id,next.id);
+  let current=compare_update(&next,next.clone(),"UE_5.9",&[old]);
+  assert_eq!(current.status,"current");assert_eq!(current.latest_id,next.id);
+ }
+ #[test]fn plugin_compatibility_uses_only_windows_rows_for_the_selected_artifact(){
+  let mut item=library_item("Plugin","Plugin");
+  let row=|id:&str,engine:&str,platform:&str|crate::epic::AssetVersion{artifact_id:id.into(),engines:vec![engine.into()],platforms:vec![platform.into()]};
+  item.versions=vec![row("same","5.7","Darwin"),row("same","5.8","Win64"),row("same","UE_5.8","Windows"),
+    row("same","UE_5.9","Windows"),row("other","5.10","Windows")];
+  let plan=make_plan(item,"same",selected_manifest(&["Demo.uplugin"])).unwrap();
+  assert_eq!(plan.info.engines,vec!["5.8","UE_5.9"]);
+  assert!(supports_engine(&plan.info,"5.9"));assert!(!supports_engine(&plan.info,"5.7"));
+ }
+ #[test]fn legacy_plugin_id_is_reused_only_for_unchanged_compatibility(){
+  let f=Fixture::new();let mut old=plugin("UE_5.8");old.id=digest(b"legacy-plugin-id");
+  let root=f.vault.join(&old.id);fs::create_dir(&root).unwrap();
+  let record=root.join("package.um.json");let original=serde_json::to_vec(&old).unwrap();fs::write(&record,&original).unwrap();
+  assert_eq!(plugin_package_id(&f.vault,&old.id,&["5.8".into()]).unwrap(),old.id);
+  assert_ne!(plugin_package_id(&f.vault,&old.id,&["5.9".into()]).unwrap(),old.id);
+  assert_eq!(fs::read(record).unwrap(),original);
+ }
  #[test]fn selected_manifest_promotes_generic_catalogue_without_changing_identity(){
   let manifest=selected_manifest(&["DMD_MSS.uproject","Config/DefaultEngine.ini","Content/MSS/Demo.uasset"]);let plan=make_plan(library_item("Asset","Asset"),"project-artifact",manifest.clone()).unwrap();let declared=make_plan(library_item("Project","Project"),"project-artifact",manifest).unwrap();
   assert_eq!(plan.info.kind,"Project");assert_eq!(plan.info.id,declared.info.id);assert_eq!(plan.info.hashes,declared.info.hashes);assert_eq!(plan.info.artifact_id,"project-artifact");assert_eq!(plan.info.build_version,"fixture-build");assert_eq!(plan.info.engines,vec!["5.8"]);assert_eq!(plan.info.files,3);

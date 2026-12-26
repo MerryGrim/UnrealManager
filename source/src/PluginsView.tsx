@@ -8,6 +8,9 @@ import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { PlugZap, RefreshCw, Trash2, FolderOpen, Download, PackagePlus,Play } from 'lucide-react';
 import type { VaultPackage, UpdateTransfer } from './Vault';
+import type { EngineInstall } from './lib/backend';
+import { pluginTargets, sameMaterial, supportsVersion } from './lib/updateChoices';
+import { engineVersion } from './lib/materialVersions';
 type Installed = {
     name: string;
     title: string;
@@ -27,10 +30,11 @@ type Removal = {
     paths: string[];
 };
 const Shredder = () => <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 9V2h10v7M4 9h16v7H4zM7 19v3m5-3v3m5-3v3M8 12h8"/></svg>;
-export function PluginsView({ items, busy, onInstall, onLibrary, onRefresh, onUpdate, onDownload, transfers, downloadProgress,pendingProgress={},onResume }: {
+export function PluginsView({ items, busy, onInstall, onLibrary, onRefresh, onUpdate, onDownload, engines=[], transfers, downloadProgress,pendingProgress={},onResume }: {
     pendingProgress?:Record<string,{id:string;percent:number;phase:string;taskId?:string}>;
     onResume?:(id:string)=>void;
-    onDownload: (item: FabItem) => void;
+    engines?: EngineInstall[];
+    onDownload: (item: FabItem, versionKey?: string) => void;
     transfers: Record<string, UpdateTransfer>;
     downloadProgress: {
         id: string;
@@ -39,7 +43,7 @@ export function PluginsView({ items, busy, onInstall, onLibrary, onRefresh, onUp
     } | null;
     items: VaultPackage[];
     busy: boolean;
-    onInstall: (item: VaultPackage, destination?: 'project' | 'engine') => void;
+    onInstall: (item: VaultPackage, destination?: 'project' | 'engine', branch?: string) => void;
     onLibrary: () => void;
     onRefresh: () => Promise<void>;
     onUpdate: (item: VaultPackage) => void;
@@ -91,7 +95,7 @@ export function PluginsView({ items, busy, onInstall, onLibrary, onRefresh, onUp
         group.installed.push(entry);
     }
     const close = () => { setMenu(null); trigger.current?.focus(); };
-    const show = (group: Group, x: number, y: number) => setMenu({ group, x: Math.max(8, Math.min(x, window.innerWidth - 310)), y: Math.max(8, Math.min(y, window.innerHeight - 280)) });
+    const show = (group: Group, x: number, y: number) => setMenu({ group, x: Math.max(8, Math.min(x, window.innerWidth - 310)), y: Math.max(8, Math.min(y, window.innerHeight - 330)) });
     const ask = async (group: Group) => {
         close();
         setError('');
@@ -165,10 +169,22 @@ export function PluginsView({ items, busy, onInstall, onLibrary, onRefresh, onUp
     const pages = Math.max(1, Math.ceil(filtered.length / pageSize)), currentPage = Math.min(page, pages - 1);
     const tileProgress = (group: Group) => { const active = group.packages.map(p => transfers[p.id]).find(t => t?.state === 'queued' || t?.state === 'preparing' || t?.state === 'downloading'); return active ? { percent: active.percent, phase: active.phase } : downloadProgress && group.packages.some(p => p.assetId === downloadProgress.id) ? downloadProgress : pendingProgress[group.key]||null; };
     const disabled = busy || working;
+    const installedVersions = new Set(engines.map(e => e.version));
+    const nextBuild = (group: Group) => {
+        const item = covers.find(c => group.packages.some(p => p.assetId === c.id));
+        return item && pluginTargets(group.packages, item, installedVersions).find(v => v.from);
+    };
+    const upgrade = menu && nextBuild(menu.group);
+    const readyBranch = menu && [...installedVersions]
+        .sort((a,b) => b.localeCompare(a, 'en', {numeric:true}))
+        .find(v => !menu.group.installed.some(p => p.engine === v) &&
+            menu.group.packages.filter(p => supportsVersion(p,v)).length === 1);
+    const ready = readyBranch && menu?.group.packages.find(p => supportsVersion(p,readyBranch));
+    const source = menu?.group.packages.find(p => menu.group.packages.some(other => sameMaterial(p,other)));
     return <div className="content library-content plugins-content"><PageActions><button disabled={working} onClick={() => void Promise.all([onRefresh(), refreshInstalled()]).catch(e => setError(String(e)))}><RefreshCw size={17}/>{tr("Обновить")}</button><button onClick={onLibrary}>{tr("Скачать из библиотеки")}</button></PageActions><div className="library-summary"><span className="muted">{tr("Плагинов: ")}{tr(groups.size)}</span></div><div className="library-filters"><SearchField label={tr("Поиск плагинов")} placeholder={tr("Название плагина")} value={query} onChange={value => { setQuery(value); setPage(0); }}/><select aria-label={tr("Версия UE для плагинов")} value={version} onChange={e => { setVersion(e.target.value); setPage(0); }}><option value="All">{tr("Все версии UE")}</option>{tr(versions.map(v => <option key={v} value={v}>{tr("UE ")}{tr(v)}</option>))}</select><label className="page-size">{tr("На странице")}<select aria-label={tr("Плагинов на странице")} value={pageSize} onChange={e => { const n = Number(e.target.value); setPageSize(n); setPage(0); try {
         setPreference('um-plugins-page-size', String(n));
     }
-    catch { } }}>{tr([24, 48, 96, 192].map(n => <option key={n} value={n}>{tr(n)}</option>))}</select></label></div>{tr(error && !removal && <p role="alert" className="error-text">{tr(error)}</p>)}{tr(message && <p role="status" className="vault-success">{tr(message)}</p>)}<div className="library-items">{tr(!groups.size ? <div className="library-empty"><PlugZap size={36}/><h3>{tr("Плагины пока не найдены")}</h3><p>{tr("Скачайте нужную версию плагина из библиотеки.")}</p><button onClick={onLibrary}>{tr("Открыть библиотеку")}</button></div> : <div className="fab-grid">{tr(filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(group => { const current = tileProgress(group); return <button className="fab-tile plugin-tile" key={group.key} disabled={working} aria-label={tr(group.title)} aria-haspopup="menu" onDoubleClick={() => !busy && (group.packages.length ? onInstall(group.packages[0]) : setError('Для установки в другое место сначала скачайте нужную версию из библиотеки.'))} onClick={e => { if (e.detail === 0 && !busy) {
+    catch { } }}>{tr([24, 48, 96, 192].map(n => <option key={n} value={n}>{tr(n)}</option>))}</select></label></div>{tr(error && !removal && <p role="alert" className="error-text">{tr(error)}</p>)}{tr(message && <p role="status" className="vault-success">{tr(message)}</p>)}<div className="library-items">{tr(!groups.size ? <div className="library-empty"><PlugZap size={36}/><h3>{tr("Плагины пока не найдены")}</h3><p>{tr("Скачайте нужную версию плагина из библиотеки.")}</p><button onClick={onLibrary}>{tr("Открыть библиотеку")}</button></div> : <div className="fab-grid">{tr(filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(group => { const current = tileProgress(group); const next = nextBuild(group); return <button className="fab-tile plugin-tile" key={group.key} disabled={working} aria-label={tr(group.title)} aria-haspopup="menu" onDoubleClick={() => !busy && (group.packages.length ? onInstall(group.packages[0]) : setError('Для установки в другое место сначала скачайте нужную версию из библиотеки.'))} onClick={e => { if (e.detail === 0 && !busy) {
         if (group.packages.length)
             onInstall(group.packages[0]);
         else
@@ -178,7 +194,7 @@ export function PluginsView({ items, busy, onInstall, onLibrary, onRefresh, onUp
         trigger.current = e.currentTarget;
         const r = e.currentTarget.getBoundingClientRect();
         show(group, r.left + 12, r.top + 12);
-    } }}>{tr(coverFor(group) ? <FabCover item={coverFor(group)!}/> : <span className="plugin-tile-art"><PlugZap size={58} strokeWidth={1.3}/></span>)}<>{tr(current && <><span className="tile-download-fill" style={{ height: `${current.percent ?? 0}%` }} aria-hidden="true"/><span className="tile-download-label" role="progressbar" aria-label={tr(current.phase)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={current.percent ?? undefined}>{tr(current.percent === null ? '…' : `${current.percent}%`)}</span></>)}</><span className="fab-tile-title">{group.title}</span><span className="downloaded-badge">{tr(group.packages.length ? `В Vault: ${group.packages.length}` : 'На движке')}</span><span className="plugin-tile-meta" title={tr(current?.phase)}>{tr(current ? current.phase : <>{tr([...new Set(group.packages.flatMap(p => p.engines.map(v => v.replace(/^UE_/, ''))))].join(', '))}{tr(group.installed.length ? ` · На движке: ${group.installed.length}` : '')}</>)}</span></button>; }))}</div>)}{tr(!!groups.size && !filtered.length && <div className="empty">{tr("Плагины не найдены.")}</div>)}</div>{tr(filtered.length > 0 && <div className="pagination"><span>{tr("Найдено: ")}{tr(filtered.length)}{tr(" · Страница ")}{tr(currentPage + 1)}{tr(" из ")}{tr(pages)}</span><button disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>{tr("Назад")}</button><button disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}>{tr("Далее")}</button></div>)}
+    } }}>{tr(coverFor(group) ? <FabCover item={coverFor(group)!}/> : <span className="plugin-tile-art"><PlugZap size={58} strokeWidth={1.3}/></span>)}<>{tr(current && <><span className="tile-download-fill" style={{ height: `${current.percent ?? 0}%` }} aria-hidden="true"/><span className="tile-download-label" role="progressbar" aria-label={tr(current.phase)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={current.percent ?? undefined}>{tr(current.percent === null ? '…' : `${current.percent}%`)}</span></>)}</><span className="fab-tile-title">{group.title}</span><span className="downloaded-badge">{tr(group.packages.length ? `В Vault: ${group.packages.length}` : 'На движке')}</span><span className="plugin-tile-meta" title={tr(current?.phase)}>{tr(current ? current.phase : next ? <b className="plugin-upgrade">UE {next.from} → UE {next.engine}</b> : <>{tr([...new Set(group.packages.flatMap(p => p.engines.map(v => v.replace(/^UE_/, ''))))].join(', '))}{tr(group.installed.length ? ` · На движке: ${group.installed.length}` : '')}</>)}</span></button>; }))}</div>)}{tr(!!groups.size && !filtered.length && <div className="empty">{tr("Плагины не найдены.")}</div>)}</div>{tr(filtered.length > 0 && <div className="pagination"><span>{tr("Найдено: ")}{tr(filtered.length)}{tr(" · Страница ")}{tr(currentPage + 1)}{tr(" из ")}{tr(pages)}</span><button disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>{tr("Назад")}</button><button disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}>{tr("Далее")}</button></div>)}
  {tr(menu && createPortal(<div ref={menuRef} className="project-context-menu" role="menu" aria-label={tr(`Действия: ${menu.group.title}`)} style={{ left: menu.x, top: menu.y, minWidth: 290 }} onKeyDown={e => { if (e.key === 'Escape') {
         e.preventDefault();
         close();
@@ -188,7 +204,19 @@ export function PluginsView({ items, busy, onInstall, onLibrary, onRefresh, onUp
         const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
         const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
         buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
-    } }}>{pendingProgress[menu.group.key]?.taskId&&onResume&&<button role="menuitem" disabled={working} onClick={()=>{const id=pendingProgress[menu.group.key].taskId;close();if(id)onResume(id);}}><Play size={17}/>{tr('Продолжить загрузку')}</button>}<button role="menuitem" disabled={disabled || !menu.group.packages.length} onClick={() => { const item = menu.group.packages[0]; close(); onInstall(item); }}><PackagePlus size={17}/>{tr("Установить")}</button><button role="menuitem" disabled={disabled || menu.group.packages.length < 2} onClick={() => { const item = menu.group.packages[0]; close(); onUpdate(item); }}><RefreshCw size={17}/>{tr("Обновить установленный…")}</button><button role="menuitem" onClick={() => { const item = covers.find(c => menu.group.packages.some(p => p.assetId === c.id)); close(); if (item)
+    } }}>{pendingProgress[menu.group.key]?.taskId&&onResume&&<button role="menuitem" disabled={working} onClick={()=>{const id=pendingProgress[menu.group.key].taskId;close();if(id)onResume(id);}}><Play size={17}/>{tr('Продолжить загрузку')}</button>}<button role="menuitem" disabled={disabled || !menu.group.packages.length} onClick={() => { const item = menu.group.packages[0]; close(); onInstall(item); }}><PackagePlus size={17}/>{tr("Установить")}</button>
+    {ready && readyBranch && <button role="menuitem" disabled={disabled} onClick={() => { close(); onInstall(ready, 'engine', readyBranch); }}>
+        <PackagePlus size={17}/>{tr(`Установить в UE ${readyBranch}`)}
+    </button>}
+    {upgrade?.item && <button role="menuitem" onClick={() => {
+        if (!upgrade.item) return;
+        close();
+        const versions = upgrade.item.versions.map(v => ({...v, engines:v.engines.filter(e => engineVersion(e) === upgrade.engine)}));
+        onDownload({...upgrade.item, versions}, upgrade.options.defaultKey);
+    }}>
+        <Download size={17}/>{tr(`Скачать для UE ${upgrade.engine}`)}
+    </button>}
+    <button role="menuitem" disabled={disabled || !source} onClick={() => { if (source) { close(); onUpdate(source); } }}><RefreshCw size={17}/>{tr("Обновить установленный…")}</button><button role="menuitem" onClick={() => { const item = covers.find(c => menu.group.packages.some(p => p.assetId === c.id)); close(); if (item)
         onDownload(item);
     else
         onLibrary(); }}><Download size={17}/>{tr("Скачать в хранилище")}</button><button role="menuitem" onClick={() => void reveal(menu.group)}><FolderOpen size={17}/>{tr("Открыть расположение в Vault")}</button><button role="menuitem" className="danger-text" disabled={disabled} onClick={() => void ask(menu.group)}><Trash2 size={17}/>{tr("Удалить…")}</button></div>, document.body))}
